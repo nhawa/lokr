@@ -8,6 +8,9 @@
     "typecheck": "pnpm --filter @lokr/web typecheck",
     "lint": "pnpm --filter @lokr/web lint",
     "test": "pnpm --filter @lokr/web test",
-    "test:e2e": "pnpm --filter @lokr/web test:e2e"
+    "test:e2e": "pnpm --filter @lokr/web test:e2e",
+    "db:generate": "pnpm --filter @lokr/database db:generate",
+    "db:migrate": "pnpm --filter @lokr/database db:migrate",
+    "db:check": "pnpm --filter @lokr/database typecheck"
   }
 }

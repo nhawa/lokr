@@ -57,7 +57,7 @@ Use Node.js server runtime for filesystem, CLI IPC and database connectivity, ne
 ## Deployment target
 - At minimum an app service and persistent database/file volumes; add separate AI Runner only if CLI integration enabled.
 - Never mount `/var/run/docker.sock` into app/runner.
-- The **Compose YAML in this package is a placeholder, not a deployed application** until LOK-002 builds the app and deployment configuration.
+- The Compose stack provides a loopback-bound web app and persistent PostgreSQL service. Database migrations run explicitly through the one-shot `migrate` service; the optional AI Runner remains a future boundary.
 
 ## Compatibility principle
 All AI features call `runTask(task, context, connection)` and never call `codex`, `claude` or a specific provider directly. See `docs/specs/AI_INTEGRATION.md`.

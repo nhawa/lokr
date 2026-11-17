@@ -1,0 +1,16 @@
+# Keep Docker build contexts free of source-control state, local configuration, and user data.
+.git
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+.next
+**/.next
+coverage
+**/coverage
+*.log
+*.pdf
+.DS_Store
+.taste
+agent

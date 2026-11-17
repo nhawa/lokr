@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** This repository currently provides an **engineering blueprint** (product requirements, architecture, technical specifications, and coding-agent tasks), **not a runnable application**. The included Docker Compose file is a placeholder until the application bootstrap is implemented.
+> **Project status: MVP v0.1 — under development.** A runnable Next.js and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication, persistent resume storage, and the full application workflow are not implemented yet; the current resume backend remains in-memory.
 
 ## Why Lokr?
 
@@ -133,23 +133,53 @@ See the [Implementation Plan](docs/implementation/PLAN.md) and [Agent Task Backl
 
 ## Getting Started
 
-> **The application is not runnable yet.** The following command validates the planning files only; it does not start Lokr.
+Requirements: Docker Compose, Node.js 22+, and pnpm.
 
-For the blueprint stage, Python 3 is sufficient. A supported Node.js LTS version, pnpm, and Docker will be required after bootstrap.
+1. Copy the environment template and set a unique database password. Keep the password in `POSTGRES_PASSWORD` and update the host-development `DATABASE_URL` password to match.
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Start the app and PostgreSQL. The web app is bound to loopback only.
+
+   ```bash
+   docker compose --env-file .env -f deploy/self-hosted/compose.yaml up --build -d
+   ```
+
+3. Apply migrations explicitly. They are not run on every app startup.
+
+   ```bash
+   docker compose --env-file .env -f deploy/self-hosted/compose.yaml --profile migrate run --rm migrate
+   ```
+
+4. Open http://127.0.0.1:3000.
+
+For host development, start PostgreSQL with Compose, then run the app and migrations from the repository root. `DATABASE_URL` in `.env` is for host commands; Compose services use the internal `db` hostname.
 
 ```bash
-# After cloning the repository or extracting the project archive
-python3 scripts/check-blueprint.py
+pnpm install --frozen-lockfile
+pnpm db:migrate
+pnpm dev
 ```
 
-### Building Lokr with a Coding Agent
+### Database backup and restore
 
-1. Open the repository in Codex, Claude Code, or another coding agent.
-2. Ask it to read [`AGENTS.md`](AGENTS.md), [`START_HERE_AGENT_PROMPT.md`](START_HERE_AGENT_PROMPT.md), the PRD, and accepted ADRs.
-3. Start with **LOK-002 (application bootstrap)** using the [Stack Implementation Checklist](docs/implementation/STACK_IMPLEMENTATION.md).
-4. Implement one task at a time, run the relevant checks, and review changes before proceeding.
+Back up the PostgreSQL database to a file on the host:
 
-Once bootstrap is complete, this section will be updated with **verified** installation instructions, including environment configuration, database migrations, `docker compose up`, and backup/restore steps.
+```bash
+docker compose --env-file .env -f deploy/self-hosted/compose.yaml exec -T db \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > lokr.dump
+```
+
+Restore into an existing database:
+
+```bash
+cat lokr.dump | docker compose --env-file .env -f deploy/self-hosted/compose.yaml exec -T db \
+  sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists'
+```
+
+Future uploaded-file storage will require a separate backup procedure. The current resume backend is intentionally in-memory and is not yet connected to PostgreSQL.
 
 ## Out of Scope for MVP v0.1
 
