@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** A runnable Next.js and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication, persistent resume storage, and the full application workflow are not implemented yet; the current resume backend remains in-memory.
+> **Project status: MVP v0.1 — under development.** A runnable Next.js and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication and the full application workflow are not implemented yet. Resume metadata, versions, extraction queue rows, and audit records are PostgreSQL-backed; original-file uploads remain unavailable until durable private storage is configured.
 
 ## Why Lokr?
 
@@ -179,7 +179,18 @@ cat lokr.dump | docker compose --env-file .env -f deploy/self-hosted/compose.yam
   sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists'
 ```
 
-Future uploaded-file storage will require a separate backup procedure. The current resume backend is intentionally in-memory and is not yet connected to PostgreSQL.
+Resume metadata, versions, queued extraction jobs, and audit records are persisted in PostgreSQL. Extraction workers are not implemented, so queued documents remain queued. Durable private original-file storage is also not implemented; uploads fail safely until a private storage adapter is configured. Future stored files require a separate backup procedure.
+
+### Database integration tests
+
+Run the integration-test command only with an explicitly supplied dedicated local test database URL. The normal test suite does not require PostgreSQL.
+
+```bash
+LOKR_TEST_DATABASE_URL=postgresql://lokr:password@127.0.0.1:5432/lokr_test \
+  pnpm --filter @lokr/web test:db
+```
+
+Apply migrations to that dedicated test database first. Never use a production database URL for this command.
 
 ## Out of Scope for MVP v0.1
 

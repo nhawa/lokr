@@ -3,8 +3,8 @@ import 'server-only';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
 
-import { getDatabaseEnvironment } from './env.js';
-import * as schema from './schema.js';
+import { getDatabaseEnvironment } from './env';
+import * as schema from './schema';
 
 export type DatabaseClient = PostgresJsDatabase<typeof schema>;
 

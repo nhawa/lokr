@@ -1,5 +1,5 @@
 import { uploadVersionMetadataSchema } from '../../../../../../lib/api-contract/resumes';
-import { ownerFromRequest, resumeBackend } from '../../../../../../lib/resumes/backend';
+import { getResumeBackend, ownerFromRequest } from '../../../../../../lib/resumes/backend';
 import { requestId, resumeErrorResponse, validationResponse } from '../../../../../../lib/resumes/http';
 import { problem, problemResponse } from '../../../../../../lib/api-contract/problem';
 
@@ -23,6 +23,6 @@ export async function POST(request: Request, { params }: Context): Promise<Respo
     if (!parsed.success) return validationResponse(id, parsed.error);
     const { resumeId } = await params;
     const bytes = new Uint8Array(await file.arrayBuffer());
-    return Response.json(resumeBackend.upload(ownerFromRequest(request), resumeId, parsed.data, bytes), { status: 201 });
+    return Response.json(await (await getResumeBackend()).upload(ownerFromRequest(request), resumeId, parsed.data, bytes), { status: 201 });
   } catch (error) { return resumeErrorResponse(error, id); }
 }

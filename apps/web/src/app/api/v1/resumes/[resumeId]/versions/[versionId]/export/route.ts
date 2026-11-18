@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { revisionTokenSchema } from '../../../../../../../../lib/api-contract/resumes';
 import { problem, problemResponse } from '../../../../../../../../lib/api-contract/problem';
 import { renderResumeTemplate, toResumeTemplateData } from '../../../../../../../../lib/resume-template';
-import { ownerFromRequest, ResumeError, resumeBackend } from '../../../../../../../../lib/resumes/backend';
+import { getResumeBackend, ownerFromRequest, ResumeError } from '../../../../../../../../lib/resumes/backend';
 import { requestId, resumeErrorResponse, validationResponse } from '../../../../../../../../lib/resumes/http';
 
 export const runtime = 'nodejs';
@@ -24,7 +24,7 @@ export async function POST(request: Request, { params }: Context): Promise<Respo
     const parsed = schema.safeParse(body);
     if (!parsed.success) return validationResponse(id, parsed.error);
     const { resumeId, versionId } = await params;
-    const document = resumeBackend.exportContent(ownerFromRequest(request), resumeId, versionId, parsed.data.revision);
+    const document = await (await getResumeBackend()).exportContent(ownerFromRequest(request), resumeId, versionId, parsed.data.revision);
     browser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ channel: 'chrome', headless: true }));
     const page = await browser.newPage();
     await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><title>Resume</title></head><body>${renderResumeTemplate(toResumeTemplateData(document.text))}</body></html>`, { waitUntil: 'load' });

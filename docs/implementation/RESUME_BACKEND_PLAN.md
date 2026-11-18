@@ -1,7 +1,7 @@
  # Resume Backend Implementation Plan
 
  ## Status
- Planned implementation. This document turns the existing CV/resume API contract into a phased backend delivery plan.
+ Partially implemented. PostgreSQL-backed owner-scoped resume metadata, versions, queue/audit records, optimistic edit/review authorization, and the asynchronous route boundary are implemented. Durable private file storage, asynchronous extraction, authentication/CSRF, and complete database integration coverage remain incomplete.
 
  ## Scope
  The implementation covers private CV upload, persistent resume/version data, asynchronous PDF/DOCX text extraction, editing/review
@@ -53,6 +53,11 @@
  ### Acceptance criteria
  - Migrations apply and rollback in a clean PostgreSQL instance.
  - Repository tests prove owner isolation and lifecycle constraint failures.
+
+ ### Current milestone
+ - The existing migration supplies the persistence tables; no migration was changed.
+ - Resume creation persists metadata and audit events. Upload lifecycle persistence is available after a durable private storage adapter is configured; the default adapter rejects uploads safely.
+ - Extraction is deliberately not started by uploads, so accepted upload versions remain queued.
 
  ## Phase 2 — Read APIs
 
