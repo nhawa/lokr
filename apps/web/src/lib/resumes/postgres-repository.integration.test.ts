@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyMigrations, createDatabaseConnection } from '@lokr/database';
+import { createDatabaseConnection } from '@lokr/database';
+import { applyMigrations } from '@lokr/database/migration';
 
 const testDatabaseUrl = process.env.LOKR_TEST_DATABASE_URL;
 let connection: ReturnType<typeof createDatabaseConnection> | undefined;
