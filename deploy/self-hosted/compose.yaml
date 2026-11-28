@@ -1,5 +1,51 @@
-# PLACEHOLDER ONLY: not a runnable Compose stack.
-# LOK-002 must create app and PostgreSQL services per accepted ADR-000; runner is optional later.
-# Security defaults: ports bound 127.0.0.1; persistent volumes;
-# non-root containers; no Docker socket; runner disabled by default.
-services: {}
+services:
+  db:
+    image: postgres:16.11-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lokr}
+      POSTGRES_USER: ${POSTGRES_USER:-lokr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  app:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    environment:
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: ${POSTGRES_DB:-lokr}
+      DATABASE_USER: ${POSTGRES_USER:-lokr}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - 127.0.0.1:${APP_PORT:-3000}:3000
+
+  migrate:
+    profiles: ["migrate"]
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    environment:
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: ${POSTGRES_DB:-lokr}
+      DATABASE_USER: ${POSTGRES_USER:-lokr}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["pnpm", "--filter", "@lokr/database", "db:migrate"]
+
+volumes:
+  postgres-data:

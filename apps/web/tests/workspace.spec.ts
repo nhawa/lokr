@@ -235,3 +235,11 @@ test('fonts, responsive geometry, hit targets and reduced motion', async ({ page
   await expect(page.locator('tbody tr')).toHaveCount(3);
   expect(await page.getByRole('button', { name: 'Saved: 3 applications' }).getAttribute('aria-pressed')).toBe('true');
 });
+
+test('primary button foreground stays readable over its dark background', async ({ page }) => {
+  await page.goto('/#/cv');
+  const upload = page.getByRole('link', { name: 'Upload CV' });
+  await expect(upload).toBeVisible();
+  expect(await upload.evaluate(element => getComputedStyle(element).color)).toBe('rgb(255, 255, 255)');
+  expect(await upload.locator('svg').evaluate(element => getComputedStyle(element).color)).toBe('rgb(255, 255, 255)');
+});

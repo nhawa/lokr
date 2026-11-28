@@ -22,6 +22,8 @@ __pycache__/
 storage/
 data/
 uploads/
+deploy/self-hosted/.env
+deploy/self-hosted/data/
 *.log
 .DS_Store
 .idea/

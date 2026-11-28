@@ -1,0 +1,31 @@
+FROM node:22-alpine AS base
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable
+WORKDIR /app
+
+FROM base AS dependencies
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json apps/web/package.json
+COPY packages/database/package.json packages/database/package.json
+RUN pnpm install --frozen-lockfile
+
+FROM dependencies AS builder
+COPY apps/web apps/web
+COPY packages/database packages/database
+RUN pnpm --filter @lokr/web build
+
+FROM base AS runner
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app
+RUN addgroup --system --gid 1001 nodejs \
+  && adduser --system --uid 1001 nextjs
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web ./apps/web
+COPY --from=builder --chown=nextjs:nodejs /app/packages/database ./packages/database
+COPY --from=dependencies --chown=nextjs:nodejs /app/node_modules ./node_modules
+COPY --from=dependencies --chown=nextjs:nodejs /app/package.json ./package.json
+COPY --from=dependencies --chown=nextjs:nodejs /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
+USER nextjs
+EXPOSE 3000
+CMD ["pnpm", "--filter", "@lokr/web", "exec", "next", "start", "--hostname", "0.0.0.0"]
