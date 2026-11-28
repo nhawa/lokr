@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** A runnable Next.js and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication and the full application workflow are not implemented yet. Resume metadata, versions, extraction queue rows, and audit records are PostgreSQL-backed; original-file uploads remain unavailable until durable private storage is configured.
+> **Project status: MVP v0.1 — under development.** A runnable Next.js and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication and the full application workflow are not implemented yet. Resume metadata, versions, extraction queue rows, audit records, and original-file bytes are persisted privately; extraction processing is not enabled yet.
 
 ## Why Lokr?
 
@@ -155,13 +155,16 @@ Requirements: Docker Compose, Node.js 22+, and pnpm.
 
 4. Open http://127.0.0.1:3000.
 
-For host development, start PostgreSQL with Compose, then run the app and migrations from the repository root. `DATABASE_URL` in `.env` is for host commands; Compose services use the internal `db` hostname.
+For host development, start PostgreSQL with Compose, then start the app from the repository root. `DATABASE_URL` in `.env` is for host commands; Compose services use the internal `db` hostname. This host-only shortcut does not change the Docker Compose workflow above: Compose migrations remain an explicit one-shot `migrate` profile operation.
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm db:migrate
-pnpm dev
+pnpm start
 ```
+
+`pnpm start` runs database migrations before starting Next.js. Migrations use a transaction-scoped PostgreSQL advisory lock with Lokr's reserved signed-int32 key pair `(1817243642, 1)`, and a migration ledger, so concurrent local starts serialize bootstrap, check, and apply steps. If `DATABASE_URL` is missing, PostgreSQL is unavailable, or migration fails, startup stops and Next.js does not start. Use `pnpm dev` only when you intentionally need the UI development server without running migrations.
+
+The concurrency integration test is opt-in: set `LOKR_TEST_DATABASE_URL` to a database whose name includes `lokr_test`, then run `pnpm --filter @lokr/database test:integration`. It creates and removes a unique schema; ordinary database tests exclude it.
 
 ### Database backup and restore
 
@@ -179,7 +182,23 @@ cat lokr.dump | docker compose --env-file .env -f deploy/self-hosted/compose.yam
   sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists'
 ```
 
-Resume metadata, versions, queued extraction jobs, and audit records are persisted in PostgreSQL. Extraction workers are not implemented, so queued documents remain queued. Durable private original-file storage is also not implemented; uploads fail safely until a private storage adapter is configured. Future stored files require a separate backup procedure.
+Resume metadata, versions, queued extraction jobs, and audit records are persisted in PostgreSQL. Original CV bytes are stored separately in the private named `resume-files` Docker volume, mounted only into the app at `/var/lib/lokr/resumes`; the app does not expose a public file route. Extraction workers are not implemented, so queued documents remain queued.
+
+Back up the resume-files volume together with the database metadata:
+
+```bash
+docker run --rm -v lokr_resume-files:/data -v "$PWD":/backup alpine \
+  tar czf /backup/lokr-resume-files.tar.gz -C /data .
+```
+
+Restore only into a stopped Lokr app after restoring the matching database backup:
+
+```bash
+docker run --rm -v lokr_resume-files:/data -v "$PWD":/backup alpine \
+  tar xzf /backup/lokr-resume-files.tar.gz -C /data
+```
+
+For host development, `RESUME_STORAGE_PATH` defaults to `.data/resumes` under the application working directory. Configure it only to a private path outside `apps/web/public`.
 
 ### Database integration tests
 
