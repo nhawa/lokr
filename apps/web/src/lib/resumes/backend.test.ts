@@ -9,6 +9,7 @@ const storage: ResumeFileStorage = {
     return { storageKey: `opaque/${ownerId}/${resumeId}/${versionId}` };
   },
   async remove(): Promise<void> {},
+  async read(): Promise<Uint8Array> { return new Uint8Array(); },
 };
 
 // Database-backed lifecycle queries are covered by the opt-in PostgreSQL integration suite.

@@ -52,11 +52,11 @@ export const resumeVersions = pgTable(
     unique('resume_versions_resume_id_version_unique').on(table.resumeId, table.version),
     index('resume_versions_resume_version_idx').on(table.resumeId, desc(table.version)),
     check('resume_versions_source_check', sql`${table.source} IN ('parsed', 'owner_edit')`),
-    check('resume_versions_extraction_state_value_check', sql`${table.extractionStatus} IN ('queued', 'processing', 'ready', 'failed')`),
-    check('resume_versions_extraction_failure_category_check', sql`${table.extractionFailureCategory} IS NULL OR ${table.extractionFailureCategory} IN ('unsupported_document', 'unreadable_document', 'processing_unavailable')`),
+    check('resume_versions_extraction_state_value_check', sql`${table.extractionStatus} IN ('queued', 'processing', 'ready', 'failed', 'cancelled')`),
+    check('resume_versions_extraction_failure_category_check', sql`${table.extractionFailureCategory} IS NULL OR ${table.extractionFailureCategory} IN ('unsupported_document', 'unreadable_document', 'processing_unavailable', 'transient_parser_failure')`),
     check(
       'resume_versions_extraction_status_check',
-      sql`(${table.extractionStatus} IN ('queued', 'processing') AND ${table.parsedText} IS NULL AND ${table.editedText} IS NULL AND ${table.extractionFailureCategory} IS NULL) OR (${table.extractionStatus} = 'failed' AND ${table.parsedText} IS NULL AND ${table.editedText} IS NULL AND ${table.extractionFailureCategory} IS NOT NULL) OR (${table.extractionStatus} = 'ready' AND (${table.parsedText} IS NOT NULL OR ${table.editedText} IS NOT NULL) AND ${table.extractionFailureCategory} IS NULL)`,
+      sql`(${table.extractionStatus} IN ('queued', 'processing', 'cancelled') AND ${table.parsedText} IS NULL AND ${table.editedText} IS NULL AND ${table.extractionFailureCategory} IS NULL) OR (${table.extractionStatus} = 'failed' AND ${table.parsedText} IS NULL AND ${table.editedText} IS NULL AND ${table.extractionFailureCategory} IS NOT NULL) OR (${table.extractionStatus} = 'ready' AND (${table.parsedText} IS NOT NULL OR ${table.editedText} IS NOT NULL) AND ${table.extractionFailureCategory} IS NULL)`,
     ),
     check(
       'resume_versions_review_status_check',
@@ -93,8 +93,13 @@ export const resumeExtractionJobs = pgTable(
       .references(() => resumeVersions.id, { onDelete: 'cascade' }),
     status: text('status').notNull(),
     attempts: integer('attempts').notNull().default(0),
+    manualRetries: integer('manual_retries').notNull().default(0),
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     lockedBy: text('locked_by'),
+    leaseToken: text('lease_token'),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     failureCategory: text('failure_category'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -103,8 +108,125 @@ export const resumeExtractionJobs = pgTable(
     index('resume_jobs_queue_idx')
       .on(table.status, table.createdAt)
       .where(sql`${table.status} = 'queued'`),
-    check('resume_extraction_jobs_status_check', sql`${table.status} IN ('queued', 'processing', 'ready', 'failed')`),
+    check('resume_extraction_jobs_status_check', sql`${table.status} IN ('queued', 'processing', 'ready', 'failed', 'cancelled')`),
     check('resume_extraction_jobs_attempts_check', sql`${table.attempts} >= 0`),
+    check('resume_extraction_jobs_manual_retries_check', sql`${table.manualRetries} >= 0`),
+  ],
+);
+
+export const aiConnections = pgTable(
+  'ai_connections',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    kind: text('kind').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model'),
+    isDefault: integer('is_default').notNull().default(0),
+    lastTestedAt: timestamp('last_tested_at', { withTimezone: true }),
+    lastTestStatus: text('last_test_status'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('ai_connections_owner_updated_idx').on(table.ownerId, desc(table.updatedAt)),
+    index('ai_connections_owner_default_unique')
+      .on(table.ownerId)
+      .where(sql`${table.isDefault} = 1`),
+    check('ai_connections_kind_check', sql`${table.kind} = 'api'`),
+    check('ai_connections_default_check', sql`${table.isDefault} IN (0, 1)`),
+    check(
+      'ai_connections_test_status_check',
+      sql`${table.lastTestStatus} IS NULL OR ${table.lastTestStatus} IN ('succeeded', 'failed')`,
+    ),
+  ],
+);
+
+export const cvEnrichmentJobs = pgTable(
+  'cv_enrichment_jobs',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id').notNull(),
+    resumeId: text('resume_id')
+      .notNull()
+      .references(() => resumes.id, { onDelete: 'restrict' }),
+    resumeVersionId: text('resume_version_id')
+      .notNull()
+      .references(() => resumeVersions.id, { onDelete: 'restrict' }),
+    resumeRevision: text('resume_revision').notNull(),
+    resumeTextHash: text('resume_text_hash').notNull(),
+    consentProvider: text('consent_provider').notNull(),
+    consentDataLeavesMachine: integer('consent_data_leaves_machine').notNull(),
+    executionMode: text('execution_mode').notNull().default('runner'),
+    localImportNonceHash: text('local_import_nonce_hash'),
+    localImportExpiresAt: timestamp('local_import_expires_at', { withTimezone: true }),
+    schemaVersion: integer('schema_version').notNull().default(1),
+    status: text('status').notNull().default('pending'),
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
+    lockedBy: text('locked_by'),
+    leaseToken: text('lease_token'),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    failedAt: timestamp('failed_at', { withTimezone: true }),
+    failureCategory: text('failure_category'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('cv_enrichment_jobs_owner_status_created_idx').on(table.ownerId, table.status, desc(table.createdAt)),
+    index('cv_enrichment_jobs_version_idx').on(table.resumeVersionId),
+    index('cv_enrichment_jobs_pending_queue_idx')
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'pending'`),
+    check('cv_enrichment_jobs_schema_version_check', sql`${table.schemaVersion} = 1`),
+    check('cv_enrichment_jobs_consent_provider_check', sql`${table.consentProvider} = 'openai'`),
+    check('cv_enrichment_jobs_consent_data_leaves_machine_check', sql`${table.consentDataLeavesMachine} = 1`),
+    check('cv_enrichment_jobs_execution_mode_check', sql`${table.executionMode} IN ('runner', 'local_import')`),
+    check('cv_enrichment_jobs_local_import_check', sql`(${table.executionMode} = 'runner' AND ${table.localImportNonceHash} IS NULL AND ${table.localImportExpiresAt} IS NULL) OR (${table.executionMode} = 'local_import' AND ${table.localImportNonceHash} IS NOT NULL AND ${table.localImportExpiresAt} IS NOT NULL) OR (${table.executionMode} = 'local_import' AND ${table.status} = 'imported' AND ${table.localImportNonceHash} IS NULL AND ${table.localImportExpiresAt} IS NULL)`),
+    check('cv_enrichment_jobs_status_check', sql`${table.status} IN ('pending', 'running', 'completed', 'failed', 'cancelled', 'imported')`),
+    check(
+      'cv_enrichment_jobs_lifecycle_check',
+      sql`(${table.status} = 'pending' AND ${table.cancelledAt} IS NULL AND ${table.completedAt} IS NULL AND ${table.failedAt} IS NULL AND ${table.failureCategory} IS NULL AND ${table.lockedAt} IS NULL AND ${table.lockedBy} IS NULL AND ${table.leaseToken} IS NULL AND ${table.leaseExpiresAt} IS NULL) OR (${table.status} = 'running' AND ${table.cancelledAt} IS NULL AND ${table.completedAt} IS NULL AND ${table.failedAt} IS NULL AND ${table.failureCategory} IS NULL AND ${table.lockedAt} IS NOT NULL AND ${table.lockedBy} IS NOT NULL AND ${table.leaseToken} IS NOT NULL AND ${table.leaseExpiresAt} IS NOT NULL) OR (${table.status} = 'completed' AND ${table.cancelledAt} IS NULL AND ${table.completedAt} IS NOT NULL AND ${table.failedAt} IS NULL AND ${table.failureCategory} IS NULL AND ${table.lockedAt} IS NULL AND ${table.lockedBy} IS NULL AND ${table.leaseToken} IS NULL AND ${table.leaseExpiresAt} IS NULL) OR (${table.status} = 'failed' AND ${table.cancelledAt} IS NULL AND ${table.completedAt} IS NULL AND ${table.failedAt} IS NOT NULL AND ${table.failureCategory} IS NOT NULL AND ${table.lockedAt} IS NULL AND ${table.lockedBy} IS NULL AND ${table.leaseToken} IS NULL AND ${table.leaseExpiresAt} IS NULL) OR (${table.status} = 'cancelled' AND ${table.cancelledAt} IS NOT NULL AND ${table.completedAt} IS NULL AND ${table.failedAt} IS NULL AND ${table.failureCategory} IS NULL AND ${table.lockedAt} IS NULL AND ${table.lockedBy} IS NULL AND ${table.leaseToken} IS NULL AND ${table.leaseExpiresAt} IS NULL) OR (${table.status} = 'imported' AND ${table.cancelledAt} IS NULL AND ${table.completedAt} IS NOT NULL AND ${table.failedAt} IS NULL AND ${table.failureCategory} IS NULL AND ${table.lockedAt} IS NULL AND ${table.lockedBy} IS NULL AND ${table.leaseToken} IS NULL AND ${table.leaseExpiresAt} IS NULL)`,
+    ),
+  ],
+);
+
+export const cvEnrichmentArtifacts = pgTable(
+  'cv_enrichment_artifacts',
+  {
+    id: text('id').primaryKey(),
+    jobId: text('job_id')
+      .notNull()
+      .unique()
+      .references(() => cvEnrichmentJobs.id, { onDelete: 'cascade' }),
+    ownerId: text('owner_id').notNull(),
+    resumeId: text('resume_id')
+      .notNull()
+      .references(() => resumes.id, { onDelete: 'restrict' }),
+    resumeVersionId: text('resume_version_id')
+      .notNull()
+      .references(() => resumeVersions.id, { onDelete: 'restrict' }),
+    resumeRevision: text('resume_revision').notNull(),
+    resumeTextHash: text('resume_text_hash').notNull(),
+    provider: text('provider').notNull(),
+    model: text('model'),
+    cliVersion: text('cli_version'),
+    schemaVersion: integer('schema_version').notNull().default(1),
+    output: text('output').notNull(),
+    provenance: text('provenance').notNull(),
+    reviewStatus: text('review_status').notNull().default('needs_review'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('cv_enrichment_artifacts_owner_imported_idx').on(table.ownerId, desc(table.importedAt)),
+    check('cv_enrichment_artifacts_schema_version_check', sql`${table.schemaVersion} = 1`),
+    check('cv_enrichment_artifacts_review_status_check', sql`${table.reviewStatus} IN ('needs_review', 'reviewed')`),
+    check(
+      'cv_enrichment_artifacts_review_lifecycle_check',
+      sql`(${table.reviewStatus} = 'needs_review' AND ${table.reviewedAt} IS NULL) OR (${table.reviewStatus} = 'reviewed' AND ${table.reviewedAt} IS NOT NULL)`,
+    ),
   ],
 );
 
@@ -131,6 +253,7 @@ export const resumeVersionsRelations = relations(resumeVersions, ({ one, many })
   }),
   file: one(resumeFiles),
   extractionJob: one(resumeExtractionJobs),
+  cvEnrichmentJobs: many(cvEnrichmentJobs),
   auditEvents: many(resumeAuditEvents),
 }));
 
@@ -147,6 +270,46 @@ export const resumeExtractionJobsRelations = relations(resumeExtractionJobs, ({ 
     references: [resumeVersions.id],
   }),
 }));
+
+export const cvEnrichmentJobsRelations = relations(cvEnrichmentJobs, ({ one }) => ({
+  resume: one(resumes, {
+    fields: [cvEnrichmentJobs.resumeId],
+    references: [resumes.id],
+  }),
+  resumeVersion: one(resumeVersions, {
+    fields: [cvEnrichmentJobs.resumeVersionId],
+    references: [resumeVersions.id],
+  }),
+  artifact: one(cvEnrichmentArtifacts),
+}));
+
+export const cvEnrichmentArtifactsRelations = relations(cvEnrichmentArtifacts, ({ one }) => ({
+  job: one(cvEnrichmentJobs, {
+    fields: [cvEnrichmentArtifacts.jobId],
+    references: [cvEnrichmentJobs.id],
+  }),
+  resume: one(resumes, {
+    fields: [cvEnrichmentArtifacts.resumeId],
+    references: [resumes.id],
+  }),
+  resumeVersion: one(resumeVersions, {
+    fields: [cvEnrichmentArtifacts.resumeVersionId],
+    references: [resumeVersions.id],
+  }),
+}));
+
+export const aiConnectionSnapshotColumns = {
+  id: aiConnections.id,
+  ownerId: aiConnections.ownerId,
+  kind: aiConnections.kind,
+  provider: aiConnections.provider,
+  model: aiConnections.model,
+  isDefault: aiConnections.isDefault,
+  lastTestedAt: aiConnections.lastTestedAt,
+  lastTestStatus: aiConnections.lastTestStatus,
+  createdAt: aiConnections.createdAt,
+  updatedAt: aiConnections.updatedAt,
+};
 
 export const resumeAuditEventsRelations = relations(resumeAuditEvents, ({ one }) => ({
   resume: one(resumes, {

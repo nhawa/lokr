@@ -31,7 +31,7 @@ flowchart TB
 - `apps/ai-runner` (later optional): restricted CLI process/container, separate from web runtime and disabled by default.
 - `deploy/self-hosted`: Compose app + Postgres, volume persistence, optional runner profile in later task.
 
-Use Node.js server runtime for filesystem, CLI IPC and database connectivity, never an Edge runtime for these paths. Use Zod validation at all external boundaries; SSR/server-only code must keep provider secrets off the client.
+Use Node.js server runtime for filesystem, CLI IPC and database connectivity, never an Edge runtime for these paths. Use Zod validation at all external boundaries. BYOK API keys stay in browser-local storage and must never be sent to server-side code.
 
 ## Modules
 - `identity`: owner login, session and authorization. Single owner initially, `user_id` in domain records.

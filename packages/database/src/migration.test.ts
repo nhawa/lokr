@@ -9,9 +9,9 @@ describe('applyMigrations', () => {
     const transaction = Object.assign(
       vi.fn(async (strings: TemplateStringsArray) => {
         calls.push(strings[0]);
-        return [{ id: '001_resume_backend' }];
+        return [{ id: '004_remove_ai_connection_secrets' }];
       }),
-      { unsafe: vi.fn(async (query: string) => { calls.push(query); return query.startsWith('SELECT id') ? [{ id: '001_resume_backend' }] : []; }) },
+      { unsafe: vi.fn(async (query: string) => { calls.push(query); return query.startsWith('SELECT id') ? [{ id: '004_remove_ai_connection_secrets' }] : []; }) },
     );
     const sql = Object.assign(
       vi.fn(),
@@ -27,7 +27,13 @@ describe('applyMigrations', () => {
       'SELECT pg_advisory_xact_lock(1817243642, 1)',
       'CREATE TABLE IF NOT EXISTS _lokr_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
       "SELECT id FROM _lokr_migrations WHERE id = '001_resume_backend'",
+      "SELECT id FROM _lokr_migrations WHERE id = '002_resume_extraction_worker'",
+      "SELECT id FROM _lokr_migrations WHERE id = '003_ai_connection_snapshots'",
+      "SELECT id FROM _lokr_migrations WHERE id = '004_remove_ai_connection_secrets'",
+      "SELECT id FROM _lokr_migrations WHERE id = '005_cv_enrichment_jobs'",
+      "SELECT id FROM _lokr_migrations WHERE id = '006_cv_enrichment_job_leases'",
+      "SELECT id FROM _lokr_migrations WHERE id = '007_local_import_artifacts'",
     ]);
-    expect(transaction.unsafe).toHaveBeenCalledTimes(3);
+    expect(transaction.unsafe).toHaveBeenCalledTimes(9);
   });
 });

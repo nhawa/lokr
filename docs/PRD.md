@@ -32,7 +32,7 @@ Owner can install Lokr, add CV, save job, check fit, review tailored CV draft, l
 
 ## Nonfunctional requirements
 - Self-hosted: deployment reproducible; persisted DB and uploaded documents; documented upgrade/migrations; one-command local start **after implementation**.
-- Security: owner login; password hash; CSRF/session protection; secure file upload; encrypted API keys at rest; no exposure of secrets in frontend or AI output; dependency and container scanning.
+- Security: owner login; password hash; CSRF/session protection; secure file upload; BYOK API keys remain only in browser-local storage and are never sent to or persisted by the server; no exposure of secrets in AI output; dependency and container scanning.
 - Reliability: AI request timeout/retry policy with bounded concurrency and clear partial failure states.
 - Privacy: user-visible data disclosure before invoking external AI; delete/retention policy and no default telemetry.
 - Accessibility: keyboard controls and labeled form fields.

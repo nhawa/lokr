@@ -4,4 +4,14 @@ export { createDatabaseConnection, getDatabase } from './client';
 export type { DatabaseClient, DatabaseConnection } from './client';
 export { getDatabaseEnvironment } from './env';
 export type { DatabaseEnvironment } from './env';
+export { AIConnectionRepository } from './ai-connection-repository';
+export type { AIConnectionSnapshot, SaveAIConnectionSnapshot, WorkerAIConnectionSnapshot } from './ai-connection-repository';
+export { CvEnrichmentJobRepository } from './cv-enrichment-job-repository';
+export type {
+  ClaimedCvEnrichmentJob,
+  CreateCvEnrichmentArtifactInput,
+  CvEnrichmentArtifactSnapshot,
+} from './cv-enrichment-job-repository';
+export { ResumeExtractionJobRepository } from './resume-extraction-job-repository';
+export type { ClaimedResumeExtractionJob } from './resume-extraction-job-repository';
 export * from './schema';

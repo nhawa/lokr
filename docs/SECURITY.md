@@ -4,7 +4,7 @@
 1. **Resume and job description prompt injection:** treat all imported text as untrusted input, not system instructions. Restrict model tools; validate output; don't let content choose command, executable, path, URL or provider.
 2. **CLI agent excessive permissions:** independent runner, minimal privileges, no default home mount, no Docker socket, empty workspace, allowlisted binaries and arguments, no arbitrary code execution, sandbox and output limits.
 3. **Provider login credentials:** only official login method in provider CLI; never ingest or reserialize subscription token. Do not assume a subscription permits arbitrary app use.
-4. **API key leaks:** encryption at rest with owner-controlled encryption secret, secure server-side use, redaction, masked settings, never in source control/client or logs.
+4. **API key leaks:** BYOK API keys remain only in browser-local storage and must never be sent to the Lokr server, persisted by it, or logged. Redact any accidental secret-bearing input at all boundaries.
 5. **Local web exposure:** auth by default even on localhost, bind host ports to `127.0.0.1` by default, document reverse-proxy HTTPS requirements. Protect setup from repeat/bootstrap race.
 6. **Malicious document uploads:** MIME + file signature checks, max file/decompression sizes, non-executable storage, safe parser, no macro execution, no inline active content, content-security-policy.
 7. **File path traversal/data access:** opaque keys, canonicalization, owner checks, storage outside public static directory.

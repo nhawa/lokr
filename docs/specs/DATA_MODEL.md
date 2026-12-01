@@ -10,8 +10,9 @@ All identifiers UUID/ULID. Timestamp fields UTC; display local time in UI. Sensi
 | `jobs` | `id`, `user_id`, `company_name`, `title`, `source_url`, `description`, `location`, `archived_at` | applications |
 | `applications` | `id`, `user_id`, `job_id`, `resume_version_id`, `status`, `applied_at`, `next_action_at` | events |
 | `application_events` | `id`, `application_id`, `type`, `old_status`, `new_status`, `note`, `created_at` | immutable history |
-| `ai_connections` | `id`, `user_id`, `kind`, `provider`, `model`, `encrypted_secret_ref`, `is_default`, `created_at` | tasks |
+| `ai_connections` | `id`, `user_id`, `kind`, `provider`, `model`, `is_default`, `created_at` | tasks |
 | `ai_tasks` | `id`, `user_id`, `connection_id`, `type`, `status`, `input_refs`, `error_code`, `created_at`, `completed_at` | analyses/drafts |
+| `cv_enrichment_jobs` | `id`, `owner_id`, `resume_id`, `resume_version_id`, `resume_revision`, `resume_text_hash`, consent provider/disclosure snapshot, `status`, lease fields, terminal timestamps, safe failure category | user-triggered enrichment source snapshots |
 | `match_analyses` | `id`, `task_id`, `resume_version_id`, `job_id`, `rubric_json`, `score`, `schema_version` | explainable evidence |
 | `tailored_resumes` | `id`, `task_id`, `resume_version_id`, `job_id`, `draft_json`, `review_state`, `export_storage_key` | generated drafts |
 | `interview_preparations` | `id`, `task_id`, `job_id`, `resume_version_id`, `questions_json`, `schema_version` | study materials |
@@ -28,7 +29,8 @@ A version keeps extraction state separate from owner review state. Parsed text r
 - Unique (`resume_id`, `version`); one default AI connection per user; FK validity; indexed `user_id`, `status` and creation dates.
 - Application and job are distinct: a saved job does not equal an application.
 - AI tasks store source **IDs and version** rather than copies of secrets; safe structured output, retention and deletion policy.
-- `ai_connections.encrypted_secret_ref` must never hold plaintext; key material lives in a secret store or envelope-encrypted field.
+- `ai_connections` stores provider metadata only. BYOK API keys remain only in browser-local storage and are never sent to the server.
+- CV enrichment jobs bind a reviewed owned version's revision and SHA-256 text hash at creation, record explicit provider/disclosure consent, and never contain CV text or credentials. They transition `pending -> running -> completed|failed`, or `pending -> cancelled`; a worker must present an unexpired lease plus the original revision/hash snapshot to finish safely.
 - Define cascade/restrict delete behavior carefully to avoid accidental CV loss.
 
 ## Migrations

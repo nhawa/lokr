@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export interface ResumeFileStorage {
@@ -13,6 +13,7 @@ export interface ResumeFileStorage {
     mimeType: string;
   }): Promise<{ storageKey: string }>;
   remove(storageKey: string): Promise<void>;
+  read(storageKey: string): Promise<Uint8Array>;
 }
 
 export class ResumeStorageUnavailableError extends Error {
@@ -77,6 +78,15 @@ export class LocalResumeFileStorage implements ResumeFileStorage {
     }
   }
 
+  async read(storageKey: string): Promise<Uint8Array> {
+    try {
+      if (!isOpaqueKey(storageKey)) throw new Error('Invalid storage key');
+      return new Uint8Array(await readFile(this.pathFor(storageKey)));
+    } catch {
+      throw new ResumeStorageUnavailableError();
+    }
+  }
+
   private pathFor(name: string, temporary = false): string {
     if (!temporary && !isOpaqueKey(name)) throw new ResumeStorageUnavailableError();
     const candidate = path.resolve(this.root, name);
@@ -94,4 +104,7 @@ export const unavailableResumeFileStorage: ResumeFileStorage = {
     throw new ResumeStorageUnavailableError();
   },
   async remove(): Promise<void> {},
+  async read(): Promise<Uint8Array> {
+    throw new ResumeStorageUnavailableError();
+  },
 };

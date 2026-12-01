@@ -20,6 +20,18 @@ Errors use `application/problem+json` and RFC 9457-style fields:
 
 Supported codes: `malformed_request` (400), `validation_failed` (400), `export_request_invalid` (400), `upload_too_large` (413), `unsupported_media_type` (415), `invalid_file_signature` (422), `extraction_failed` (422), `not_found` (404), `conflict` (409), `extraction_unavailable` (503), `export_unavailable` (503), and `internal_error` (500). Problems never include request bodies, document bytes/text, storage keys, secrets, stack traces, or parser/browser details.
 
+## AI connections v1
+
+`GET /api/v1/ai-connections` returns provider metadata only: `id`, `kind`, `provider`, `model`, `isDefault`, and safe test-status timestamps. `PUT /api/v1/ai-connections` accepts only provider metadata (`id?`, `provider`, `model?`, `isDefault?`). API key, secret, token, and consent fields are rejected. BYOK API keys are stored only in browser-local storage and are never included in requests to this endpoint or persisted by the server.
+
+## CV enrichment jobs v1
+
+`POST /api/v1/cv-enrichment-jobs` creates a pending, owner-scoped enrichment job only; it does not invoke an AI provider or CLI. The request is `{ resumeId, resumeVersionId, revision, consent: { provider: "openai", dataLeavesMachine: true } }`. The server resolves the owned, reviewed source version and stores its current revision and SHA-256 text hash with the explicit consent snapshot. The response includes the opaque job ID, source IDs, revision, text hash, status and timestamps; it excludes CV text and any credentials.
+
+`POST /api/v1/cv-enrichment-jobs/{jobId}/cancel` cancels only a pending job owned by the authenticated owner. An unknown, foreign, or non-pending job returns `not_found`.
+
+`POST /api/v1/cv-enrichment-jobs/local-import-manifest` issues a local-import manifest for an owned, reviewed source version. The request is `{ resumeId, resumeVersionId, revision }`; unknown fields, paths, credentials, text, and client-supplied expiry values are rejected. The server creates a pending `local_import` job bound to the source revision and SHA-256 text hash, generates a cryptographically random nonce, persists only its SHA-256 hash and a fixed 15-minute expiry, and returns `{ jobId, nonce, expiresAt, source: { resumeId, resumeVersionId, revision, textHash } }`. The response contains no CV text, filesystem paths, stored nonce hash, or credentials.
+
 ## CV/Resume v1
 
 | Method | Path | Request | Response |

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createResume, listResumes } from './client';
+import { createResume, listResumes, waitForExtraction } from './client';
 
 const values = new Map<string, string>();
 const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
@@ -22,6 +22,17 @@ describe('resume browser client', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/resumes');
     expect(new Headers(first.headers).get('x-lokr-owner-id')).toMatch(/^owner_[a-f0-9]{32}$/);
     expect(new Headers(second.headers).get('x-lokr-owner-id')).toBe(new Headers(first.headers).get('x-lokr-owner-id'));
+  });
+
+  it('refreshes extraction status until it becomes ready', async () => {
+    vi.stubGlobal('window', { localStorage: storage, setTimeout: (callback: () => void) => { callback(); return 0; } });
+    const queued = { id: 'version_12345678', resumeId: 'resume_12345678', version: 1, document: { filename: 'resume.pdf', mimeType: 'application/pdf', byteSize: 5, checksum: `sha256:${'a'.repeat(64)}`, uploadedAt: '2026-01-01T00:00:00.000Z' }, extractionStatus: 'queued', reviewStatus: 'not_ready', extractionFailureCategory: null, content: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+    const ready = { ...queued, extractionStatus: 'ready', reviewStatus: 'needs_review', content: { parsedText: 'CV text', editedText: null, source: 'parsed', revision: 'rev_12345678', reviewedAt: null } };
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json(queued)).mockResolvedValueOnce(Response.json(ready));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(waitForExtraction('resume_12345678', 'version_12345678', { intervalMs: 0 })).resolves.toEqual(ready);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('creates a resume with the contract payload', async () => {

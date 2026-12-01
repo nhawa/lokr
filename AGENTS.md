@@ -1,3 +1,19 @@
+<!-- Pi: UPDATE MODE
+This AGENTS.md was generated in a prior session. Your job:
+1. Re-explore the project (rg --files, re-read key source files)
+2. Check for new or changed .cursorrules, CLAUDE.md, or other AI config files
+3. Update every section below with fresh findings — fix stale info, fill gaps
+4. Preserve any human-authored notes that don't conflict with current reality
+-->
+
+<!-- Pi: UPDATE MODE
+This AGENTS.md was generated in a prior session. Your job:
+1. Re-explore the project (rg --files, re-read key source files)
+2. Check for new or changed .cursorrules, CLAUDE.md, or other AI config files
+3. Update every section below with fresh findings — fix stale info, fill gaps
+4. Preserve any human-authored notes that don't conflict with current reality
+-->
+
 # Coding agent instructions — Lokr
 
 You are implementing **Lokr MVP self-hosted**. Treat the files in `docs/` as the authoritative product spec. Work incrementally; do not implement speculative cloud/SaaS work.

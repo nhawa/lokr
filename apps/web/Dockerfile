@@ -7,12 +7,18 @@ WORKDIR /app
 FROM base AS dependencies
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
+COPY apps/worker/package.json apps/worker/package.json
+COPY packages/core/package.json packages/core/package.json
 COPY packages/database/package.json packages/database/package.json
+COPY packages/documents/package.json packages/documents/package.json
 RUN pnpm install --frozen-lockfile --fetch-timeout=600000 --fetch-retries=5 --network-concurrency=1
 
 FROM dependencies AS builder
 COPY apps/web apps/web
+COPY apps/worker apps/worker
+COPY packages/core packages/core
 COPY packages/database packages/database
+COPY packages/documents packages/documents
 RUN pnpm --filter @lokr/web build
 
 FROM base AS runner
@@ -22,7 +28,10 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs \
   && adduser --system --uid 1001 nextjs
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web ./apps/web
+COPY --from=builder --chown=nextjs:nodejs /app/apps/worker ./apps/worker
+COPY --from=builder --chown=nextjs:nodejs /app/packages/core ./packages/core
 COPY --from=builder --chown=nextjs:nodejs /app/packages/database ./packages/database
+COPY --from=builder --chown=nextjs:nodejs /app/packages/documents ./packages/documents
 COPY --from=dependencies --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=dependencies --chown=nextjs:nodejs /app/package.json ./package.json
 COPY --from=dependencies --chown=nextjs:nodejs /app/pnpm-workspace.yaml ./pnpm-workspace.yaml

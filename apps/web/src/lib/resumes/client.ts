@@ -33,6 +33,20 @@ export async function listResumes(): Promise<ResumeSummary[]> {
 export function getVersion(resumeId: string, versionId: string): Promise<ResumeVersionDetail> {
   return request(`/${resumeId}/versions/${versionId}`);
 }
+export async function waitForExtraction(resumeId: string, versionId: string, options: { intervalMs?: number; timeoutMs?: number } = {}): Promise<ResumeVersionDetail> {
+  const intervalMs = options.intervalMs ?? 1_000;
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  const deadline = Date.now() + timeoutMs;
+  let version = await getVersion(resumeId, versionId);
+
+  while (version.extractionStatus === 'queued' || version.extractionStatus === 'processing') {
+    if (Date.now() >= deadline) return version;
+    await new Promise<void>(function resolveAfterInterval(resolve) { window.setTimeout(resolve, intervalMs); });
+    version = await getVersion(resumeId, versionId);
+  }
+
+  return version;
+}
 export function createResume(label: string): Promise<ResumeSummary> {
   return request('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) });
 }

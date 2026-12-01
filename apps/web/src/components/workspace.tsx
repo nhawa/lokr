@@ -4,7 +4,10 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, Check, CheckCircle2, ChevronDown, CircleAlert, Clipboard, Download, FileText, Files, LayoutDashboard, ListChecks, Menu, MessagesSquare, Plus, Search, Settings, Upload, WandSparkles, X } from 'lucide-react';
 import { addJob, counts, createSample, emptyWorkspace, filteredApplications, reviewDocument, stageLabel, stages, tasks, updateStage, validateUpload, type Application, type Job, type Resume, type Stage, type WorkspaceData } from '../lib/workspace-data';
 import { renderResumeTemplate, toResumeTemplateData } from '../lib/resume-template';
-import { createResume, getVersion, listResumes, reviewVersion, saveVersionContent, uploadVersion } from '../lib/resumes/client';
+import { createResume, getVersion, listResumes, reviewVersion, saveVersionContent, uploadVersion, waitForExtraction } from '../lib/resumes/client';
+import { cancelCvEnrichmentJob, createCvEnrichmentJob, createLocalImportManifest, importLocalOutput, listCvEnrichmentArtifacts, reviewCvEnrichmentArtifact } from '../lib/cv-enrichment/client';
+import { createLocalCliTemplate } from '../lib/cv-enrichment/local-cli-template';
+import type { CvEnrichmentArtifactResponse, CvEnrichmentJobResponse, LocalImportArtifactResponse, LocalImportManifestResponse } from '../lib/cv-enrichment/contract';
 import type { ResumeSummary, ResumeVersionDetail } from '../lib/api-contract/resumes';
 import { Button } from './ui/button';
 import { Alert, AlertDescription } from './ui/alert';
@@ -13,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from './ui/sheet';
 import { Skeleton } from './ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+import { ByokSettingsCard } from './byok-settings-card';
 import { CodexRunnerCard } from './codex-runner-card';
 
 const navigation = [
@@ -165,9 +169,9 @@ export default function Workspace() {
     if (id && subroute === 'practice') return <InterviewPractice application={openApp} />;
     return <>{heading('Interview prep', `${interviewApps.length} interview-stage applications are ready for manual preparation.`)}<div className="split-4-8"><Panel id="interview-applications" title="Interview applications"><div className="item-list item-list-selectable">{interviewApps.map(item => { const job = data.jobs.find(value => value.id === item.jobId)!; return <ListItem key={item.id} title={job.title} subtitle={job.company} trailing={<ArrowRight size={16} />} onClick={() => setSelectedInterview(item.id)} pressed={selectedInterview === item.id} label={`Prepare interview for ${job.title} at ${job.company}`} />; })}</div></Panel><InterviewSetup application={interviewApps.find(item => item.id === selectedInterview) || interviewApps[0]} /></div></>;
   }
-  function settingsView() { return <>{heading('Settings', 'AI connections, data sharing, and local tool status.')}<div className="settings-grid"><div className="settings-notice" role="status"><CircleAlert size={18} aria-hidden="true" /><p>Configuration is unavailable in this browser-only demo. Secrets are never entered or kept in this browser.</p></div><Panel id="settings-byok" className="settings-byok" title="AI provider (BYOK)"><p className="muted">An API connection is available only after encrypted server-side storage is implemented.</p><dl className="key-values"><div><dt>Provider</dt><dd>Not configured</dd></div><div><dt>API key</dt><dd>Secure storage required</dd></div><div><dt>Data sharing</dt><dd>No data is sent until you explicitly run an AI task.</dd></div></dl><div className="settings-actions"><Action secondary disabled>Configure provider</Action><Action disabled>Test connection</Action></div></Panel><CodexRunnerCard /><Panel id="settings-status" className="settings-status" title="Local workspace status"><dl className="key-values"><div><dt>Provider</dt><dd>Not selected</dd></div><div><dt>Manual tracking</dt><dd>Available</dd></div><div><dt>AI features</dt><dd>Unavailable until a connection is securely configured.</dd></div></dl></Panel></div></>;
+  function settingsView() { return <>{heading('Settings', 'AI connections, data sharing, and local tool status.')}<div className="settings-grid"><div className="settings-notice" role="status"><CircleAlert size={18} aria-hidden="true" /><p>API keys stay in this browser&apos;s local storage and are never sent to or retained by the server.</p></div><ByokSettingsCard /><CodexRunnerCard /><Panel id="settings-status" className="settings-status" title="Local workspace status"><dl className="key-values"><div><dt>API provider</dt><dd>OpenAI BYOK available</dd></div><div><dt>CLI provider</dt><dd>Codex requires its separate restricted runner</dd></div><div><dt>AI features</dt><dd>Run only after you explicitly choose a provider and confirm the privacy disclosure.</dd></div></dl></Panel></div></>;
   }
-  return <WorkspaceContext.Provider value={{ data, update, heading }}><div className="lokr-app"><aside className="lokr-sidebar">{nav}</aside><div className="mobile-top"><Action onClick={() => setMenuOpen(true)} label="Open navigation"><Menu size={20} /></Action><span>{currentTitle}</span></div><main className="lokr-canvas">{view === 'dashboard' && dashboard()}{view === 'cv' && (id ? cvDetail() : cvManager())}{view === 'jobs' && (id && id !== 'new' ? jobDetail() : jobsView())}{view === 'applications' && applicationsView()}{view === 'interviews' && interviewsView()}{view === 'settings' && settingsView()}{view === 'missing' && <NotFound back="#/dashboard" />}</main>{notice && <div className="live-notice" role="status"><Check size={16} />{notice}</div>}<Sheet open={menuOpen} onOpenChange={setMenuOpen}><SheetContent className="mobile-sheet"><SheetHeader><SheetTitle>Personal workspace</SheetTitle></SheetHeader><div className="mobile-navigation">{nav}</div></SheetContent></Sheet><Dialog open={addOpen} onOpenChange={open => { if (!open) go('#/jobs'); }}><DialogContent><DialogHeader><DialogTitle>Add job</DialogTitle></DialogHeader><JobForm onSave={input => { update(addJob(storedData, input, now()), 'Job saved locally.'); go('#/jobs'); }} /></DialogContent></Dialog><Dialog open={uploadOpen} onOpenChange={open => { if (!open) go('#/cv'); }}><DialogContent><DialogHeader><DialogTitle>Upload CV</DialogTitle></DialogHeader><UploadForm onSave={async file => { const created = await createResume(file.name); const detail = await uploadVersion(created.id, file); const resume = apiResume(created, detail); update({ ...storedData, resumes: [...storedData.resumes, resume] }, 'CV stored safely. Processing is not enabled yet.'); go(`#/cv/${resume.id}`); }} /></DialogContent></Dialog></div></WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={{ data, update, heading }}><div className="lokr-app"><aside className="lokr-sidebar">{nav}</aside><div className="mobile-top"><Action onClick={() => setMenuOpen(true)} label="Open navigation"><Menu size={20} /></Action><span>{currentTitle}</span></div><main className="lokr-canvas">{view === 'dashboard' && dashboard()}{view === 'cv' && (id ? cvDetail() : cvManager())}{view === 'jobs' && (id && id !== 'new' ? jobDetail() : jobsView())}{view === 'applications' && applicationsView()}{view === 'interviews' && interviewsView()}{view === 'settings' && settingsView()}{view === 'missing' && <NotFound back="#/dashboard" />}</main>{notice && <div className="live-notice" role="status"><Check size={16} />{notice}</div>}<Sheet open={menuOpen} onOpenChange={setMenuOpen}><SheetContent className="mobile-sheet"><SheetHeader><SheetTitle>Personal workspace</SheetTitle></SheetHeader><div className="mobile-navigation">{nav}</div></SheetContent></Sheet><Dialog open={addOpen} onOpenChange={open => { if (!open) go('#/jobs'); }}><DialogContent><DialogHeader><DialogTitle>Add job</DialogTitle></DialogHeader><JobForm onSave={input => { update(addJob(storedData, input, now()), 'Job saved locally.'); go('#/jobs'); }} /></DialogContent></Dialog><Dialog open={uploadOpen} onOpenChange={open => { if (!open) go('#/cv'); }}><DialogContent><DialogHeader><DialogTitle>Upload CV</DialogTitle></DialogHeader><UploadForm onSave={async file => { const created = await createResume(file.name); const detail = await uploadVersion(created.id, file); const resume = apiResume(created, detail); update({ ...storedData, resumes: [...storedData.resumes, resume] }, 'CV stored safely. Extracting text in the background.'); go(`#/cv/${resume.id}`); void waitForExtraction(created.id, detail.id).then(completed => { const refreshed = apiResume(created, completed); setStoredData(current => ({ ...current, resumes: current.resumes.map(item => item.id === resume.id ? refreshed : item) })); setNotice(completed.extractionStatus === 'ready' ? 'CV text is ready for review.' : completed.extractionStatus === 'failed' ? 'CV text extraction failed.' : 'CV extraction is still processing.'); }).catch(() => setNotice('Could not refresh CV extraction status.')); }} /></DialogContent></Dialog></div></WorkspaceContext.Provider>;
 }
 
 function Pipeline({ tally, selected, choose }: { tally: Record<Stage, number>; selected: string; choose: (value: string) => void }) { const ceiling = 4; return <div className="pipeline"><div className="chart-scale" aria-hidden="true">{[4, 3, 2, 1, 0].map(value => <span key={value} style={{ bottom: `${value / ceiling * 100}%` }}>{value}</span>)}</div><div className="stage-columns">{stages.map(([stage, label]) => <button key={stage} className={`stage-column ${selected === stage ? 'data-focus' : ''}`} onClick={() => choose(selected === stage ? '' : stage)} aria-pressed={selected === stage}><span className="bar-area"><svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y={100 - tally[stage] / ceiling * 100} width="10" height={tally[stage] / ceiling * 100} /></svg><b className="num">{tally[stage]}</b></span><span>{label}</span></button>)}</div></div>; }
@@ -189,8 +193,32 @@ function MarkdownPreview({ text }: { text: string }) {
   return <article className="markdown-preview" aria-label="CV live preview">{blocks.length ? blocks : <p className="muted">No extracted text to preview.</p>}</article>;
 }
 function DocumentEditor({ doc }: { doc: Resume }) {
-  const workspace = useWorkspace(); const [text, setText] = useState(doc.text); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const dirty = text !== doc.text;
+  const workspace = useWorkspace(); const [text, setText] = useState(doc.text); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [enrichmentJob, setEnrichmentJob] = useState<CvEnrichmentJobResponse | null>(null); const [enrichmentError, setEnrichmentError] = useState(''); const [enrichmentBusy, setEnrichmentBusy] = useState(false); const dirty = text !== doc.text;
+  const [localManifest, setLocalManifest] = useState<LocalImportManifestResponse | null>(null);
+  const [localArtifact, setLocalArtifact] = useState<LocalImportArtifactResponse | null>(null);
+  const [localResult, setLocalResult] = useState('');
+  const [localBusy, setLocalBusy] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const [artifacts, setArtifacts] = useState<CvEnrichmentArtifactResponse[]>([]);
+  const [artifactsLoaded, setArtifactsLoaded] = useState(false);
+  const [artifactError, setArtifactError] = useState('');
+  const [reviewingArtifactId, setReviewingArtifactId] = useState<string | null>(null);
   const reviewLabel = dirty ? 'Unsaved changes · Needs review' : doc.reviewState === 'reviewed' ? 'Reviewed' : doc.reviewState === 'unparsed' ? 'Text not extracted' : 'Needs review';
+  useEffect(() => {
+    if (!doc.apiBacked || !doc.resumeId || !doc.versionId) return;
+    let active = true;
+    void (async () => {
+      try {
+        const result = await listCvEnrichmentArtifacts(doc.resumeId!, doc.versionId!);
+        if (active) setArtifacts(result);
+      } catch (reason) {
+        if (active) setArtifactError(reason instanceof Error ? reason.message : 'Imported suggestions could not be loaded.');
+      } finally {
+        if (active) setArtifactsLoaded(true);
+      }
+    })();
+    return () => { active = false; };
+  }, [doc.apiBacked, doc.resumeId, doc.versionId]);
   const replaceVersion = (detail: ResumeVersionDetail, message: string) => {
     const updated: Resume = { ...doc, versionId: detail.id, revision: detail.content?.revision, reviewState: reviewState(detail), text: detail.content?.editedText || detail.content?.parsedText || '', createdAt: detail.createdAt };
     workspace.update({ ...workspace.data, resumes: workspace.data.resumes.map(item => item.id === doc.id ? updated : item), drafts: workspace.data.drafts.map(item => item.id === doc.id ? updated : item) }, message);
@@ -198,8 +226,100 @@ function DocumentEditor({ doc }: { doc: Resume }) {
   const save = async () => { if (busy || !dirty) return; setBusy(true); setError(''); try { if (doc.apiBacked && doc.resumeId && doc.versionId && doc.revision) replaceVersion(await saveVersionContent(doc.resumeId, doc.versionId, text, doc.revision), 'CV changes saved. Review is required again.'); else workspace.update({ ...workspace.data, resumes: workspace.data.resumes.map(item => item.id === doc.id ? { ...item, text, reviewState: item.reviewState === 'reviewed' ? 'pending' : item.reviewState } : item), drafts: workspace.data.drafts.map(item => item.id === doc.id ? { ...item, text, reviewState: item.reviewState === 'reviewed' ? 'pending' : item.reviewState } : item) }, 'CV changes saved locally.'); } catch (reason) { setError(reason instanceof Error ? reason.message : 'CV changes could not be saved.'); } finally { setBusy(false); } };
   const review = async () => { if (busy || doc.reviewState !== 'pending') return; setBusy(true); setError(''); try { if (doc.apiBacked && doc.resumeId && doc.versionId && doc.revision) replaceVersion(await reviewVersion(doc.resumeId, doc.versionId, doc.revision), 'Document marked as reviewed.'); else workspace.update(reviewDocument(workspace.data, doc.id, now()), 'Document marked as reviewed.'); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Document could not be reviewed.'); } finally { setBusy(false); } };
   const preview = () => document.getElementById('cv-preview')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  const createEnrichment = async () => {
+    if (!doc.apiBacked || !doc.resumeId || !doc.versionId || !doc.revision || doc.reviewState !== 'reviewed' || enrichmentBusy) return;
+    setEnrichmentBusy(true); setEnrichmentError('');
+    try {
+      setEnrichmentJob(await createCvEnrichmentJob({ resumeId: doc.resumeId, resumeVersionId: doc.versionId, revision: doc.revision, consent: { provider: 'openai', dataLeavesMachine: true } }));
+    } catch (reason) {
+      setEnrichmentError(reason instanceof Error ? reason.message : 'CV enrichment could not be requested.');
+    } finally {
+      setEnrichmentBusy(false);
+    }
+  };
+  const cancelEnrichment = async () => {
+    if (!enrichmentJob || enrichmentJob.status !== 'pending' || enrichmentBusy) return;
+    setEnrichmentBusy(true); setEnrichmentError('');
+    try {
+      setEnrichmentJob(await cancelCvEnrichmentJob(enrichmentJob.id));
+    } catch (reason) {
+      setEnrichmentError(reason instanceof Error ? reason.message : 'CV enrichment could not be cancelled.');
+    } finally {
+      setEnrichmentBusy(false);
+    }
+  };
+  const issueLocalManifest = async () => {
+    if (!doc.apiBacked || !doc.resumeId || !doc.versionId || !doc.revision || doc.reviewState !== 'reviewed' || dirty || localBusy) return;
+    setLocalBusy(true); setLocalError('');
+    try {
+      setLocalArtifact(null);
+      setLocalManifest(await createLocalImportManifest({ resumeId: doc.resumeId, resumeVersionId: doc.versionId, revision: doc.revision }));
+    } catch (reason) {
+      setLocalError(reason instanceof Error ? reason.message : 'Local import manifest could not be issued.');
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const copyLocalManifest = async () => {
+    if (!localManifest) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(localManifest, null, 2));
+      workspace.update(workspace.data, 'Local import manifest copied to the clipboard.');
+    } catch {
+      setLocalError('Copy was unavailable in this browser. Download the manifest instead.');
+    }
+  };
+  const copyLocalCliInstructions = async () => {
+    if (!localManifest) return;
+    try {
+      await navigator.clipboard.writeText(createLocalCliTemplate(localManifest).instructions);
+      workspace.update(workspace.data, 'Fixed local CLI instructions copied to the clipboard.');
+    } catch {
+      setLocalError('Copy was unavailable in this browser. Download the manifest instead.');
+    }
+  };
+  const downloadLocalManifest = () => {
+    if (!localManifest) return;
+    const blob = new Blob([JSON.stringify(localManifest, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `lokr-local-import-${localManifest.jobId}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  const importLocalResult = async () => {
+    if (!localResult.trim() || localBusy) return;
+    setLocalBusy(true); setLocalError('');
+    try {
+      const parsed: unknown = JSON.parse(localResult);
+      setLocalArtifact(await importLocalOutput(parsed as never));
+      setArtifacts(await listCvEnrichmentArtifacts(doc.resumeId!, doc.versionId!));
+      setArtifactsLoaded(true);
+      setLocalManifest(null);
+      setLocalResult('');
+    } catch (reason) {
+      setLocalError(reason instanceof Error ? reason.message : 'The local CLI result could not be imported.');
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const reviewArtifact = async (artifact: CvEnrichmentArtifactResponse, action: 'accept' | 'reject') => {
+    if (!doc.resumeId || !doc.versionId || reviewingArtifactId) return;
+    setReviewingArtifactId(artifact.id);
+    setArtifactError('');
+    try {
+      const result = await reviewCvEnrichmentArtifact(doc.resumeId, doc.versionId, artifact.id, action);
+      setArtifacts(current => current.map(item => item.id === result.id ? { ...item, reviewStatus: result.reviewStatus, reviewedAt: result.reviewedAt } : item));
+      workspace.update(workspace.data, `Imported suggestion ${action === 'accept' ? 'accepted' : 'rejected'} for review. The CV source was not changed.`);
+    } catch (reason) {
+      setArtifactError(reason instanceof Error ? reason.message : 'Imported suggestion could not be reviewed.');
+    } finally {
+      setReviewingArtifactId(null);
+    }
+  };
   return <>{workspace.heading('CV editor', `${doc.name} · ${reviewLabel}. Edit the extracted source text with a live preview.`, <><Action href="#/cv/upload" secondary><Upload size={16} />Upload CV</Action><Action onClick={preview} secondary>Preview</Action><Action onClick={() => void save()} primary disabled={!dirty || busy}>Save</Action><Action href="#/cv" secondary><ArrowLeft size={16} />Back to CVs</Action></>)}
-    <div className="cv-detail-layout cv-file-layout"><Panel id="cv-editor" title="CV source" className="cv-editor-panel"><div className="cv-source-meta"><span>Markdown editor</span><span>{text.length.toLocaleString()} characters</span></div><label className="sr-only" htmlFor="cv-source">CV source (Markdown)</label><textarea id="cv-source" className="cv-source-editor" value={text} onChange={event => setText(event.target.value)} aria-describedby="cv-editor-guidance" spellCheck="false" disabled={doc.reviewState === 'unparsed'} /><p id="cv-editor-guidance" className="muted">Use headings, bold text, and bullet lists to make the source easier to review. The original uploaded file is unchanged.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="form-actions"><Action onClick={() => void save()} primary disabled={!dirty || busy || doc.reviewState === 'unparsed'}>{busy ? 'Saving' : 'Save changes'}</Action>{doc.reviewState === 'pending' && <Action secondary disabled={dirty || busy} onClick={() => void review()}>Mark as reviewed</Action>}</div></Panel><Panel id="cv-preview" title="Live preview" className="cv-preview-panel"><div className="cv-preview-meta"><span className={`pill ${doc.reviewState === 'reviewed' ? 'pill-positive' : 'pill-warning'}`}>{reviewLabel}</span><span className="meta">{dirty ? 'Unsaved changes' : doc.apiBacked ? 'Saved to resume service' : 'Saved locally'}</span></div><MarkdownPreview text={text} /><p className="muted">Preview uses the current CV source. Export becomes available after review.</p></Panel></div></>;
+    <div className="cv-detail-layout cv-file-layout"><Panel id="cv-editor" title="CV source" className="cv-editor-panel"><div className="cv-source-meta"><span>Markdown editor</span><span>{text.length.toLocaleString()} characters</span></div><label className="sr-only" htmlFor="cv-source">CV source (Markdown)</label><textarea id="cv-source" className="cv-source-editor" value={text} onChange={event => setText(event.target.value)} aria-describedby="cv-editor-guidance" spellCheck="false" disabled={doc.reviewState === 'unparsed'} /><p id="cv-editor-guidance" className="muted">Use headings, bold text, and bullet lists to make the source easier to review. The original uploaded file is unchanged.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="form-actions"><Action onClick={() => void save()} primary disabled={!dirty || busy || doc.reviewState === 'unparsed'}>{busy ? 'Saving' : 'Save changes'}</Action>{doc.reviewState === 'pending' && <Action secondary disabled={dirty || busy} onClick={() => void review()}>Mark as reviewed</Action>}</div></Panel><Panel id="cv-preview" title="Live preview" className="cv-preview-panel"><div className="cv-preview-meta"><span className={`pill ${doc.reviewState === 'reviewed' ? 'pill-positive' : 'pill-warning'}`}>{reviewLabel}</span><span className="meta">{dirty ? 'Unsaved changes' : doc.apiBacked ? 'Saved to resume service' : 'Saved locally'}</span></div><MarkdownPreview text={text} /><p className="muted">Preview uses the current CV source. Export becomes available after review.</p></Panel><Panel id="cv-enrichment" title="CV enrichment"><p className="muted">When requested, your reviewed CV text is sent to OpenAI. This data leaves your machine under OpenAI&apos;s terms. No API key or CLI is used or exposed by this action.</p>{doc.reviewState !== 'reviewed' && <p className="muted">Mark this CV version as reviewed before requesting enrichment.</p>}{enrichmentJob?.status === 'pending' && <p className="muted" role="status">Enrichment request is pending. You can cancel it before processing begins.</p>}{enrichmentJob?.status === 'cancelled' && <p className="muted" role="status">Enrichment request was cancelled.</p>}{enrichmentError && <p className="form-error" role="alert">{enrichmentError}</p>}<div className="form-actions">{!enrichmentJob && <Action primary onClick={() => void createEnrichment()} disabled={doc.reviewState !== 'reviewed' || !doc.apiBacked || dirty || enrichmentBusy}>{enrichmentBusy ? 'Requesting' : 'Request enrichment'}</Action>}{enrichmentJob?.status === 'pending' && <Action secondary onClick={() => void cancelEnrichment()} disabled={enrichmentBusy}>{enrichmentBusy ? 'Cancelling' : 'Cancel request'}</Action>}</div></Panel><Panel id="cv-local-import" title="Local CLI import"><p className="muted">Issue a short-lived manifest for this reviewed CV, then use your local CLI independently. The manifest contains no CV text, paths, or secrets. Paste only its validated JSON result here; imported suggestions always need review.</p>{!localManifest && !localArtifact && <div className="form-actions"><Action primary onClick={() => void issueLocalManifest()} disabled={doc.reviewState !== 'reviewed' || !doc.apiBacked || dirty || localBusy}>{localBusy ? 'Issuing manifest' : 'Issue local-import manifest'}</Action></div>}{localManifest && <><p className="muted" role="status">Manifest issued. It expires {new Date(localManifest.expiresAt).toLocaleTimeString()}. It can be imported once.</p><p className="muted">Pinned provider: Codex. The disclosed command uses fixed argv only: <code>{createLocalCliTemplate(localManifest).command}</code>. It does not run from Lokr and accepts no secrets, paths, prompts, or shell interpolation.</p><div className="form-actions"><Action onClick={() => void copyLocalManifest()}><Clipboard size={16} />Copy manifest</Action><Action onClick={() => void copyLocalCliInstructions()}><Clipboard size={16} />Copy CLI instructions</Action><Action secondary onClick={downloadLocalManifest}><Download size={16} />Download manifest</Action></div><label className="form-field">Validated local CLI JSON result<textarea value={localResult} onChange={event => setLocalResult(event.target.value)} placeholder="Paste the local CLI JSON result" spellCheck="false" /></label><Action primary onClick={() => void importLocalResult()} disabled={!localResult.trim() || localBusy}>{localBusy ? 'Importing result' : 'Import local result'}</Action></>}{localArtifact && <Alert className="status-alert"><CircleAlert size={16} aria-hidden="true" /><AlertDescription>Local artifact imported {date(localArtifact.importedAt)}. Status: <strong>Needs review</strong>. No suggestion has been applied to this CV.</AlertDescription></Alert>}{localError && <p className="form-error" role="alert">{localError}</p>}</Panel><Panel id="cv-imported-suggestions" title="Imported suggestions">{!artifactsLoaded && <p className="muted" role="status">Loading imported suggestions.</p>}{artifactError && <p className="form-error" role="alert">{artifactError}</p>}{artifactsLoaded && !artifacts.length && <p className="muted">No local CLI suggestions have been imported for this CV version.</p>}{artifacts.map(artifact => <article className="imported-artifact" key={artifact.id}><div className="imported-artifact-meta"><span className={`pill ${artifact.reviewStatus === 'reviewed' ? 'pill-positive' : 'pill-warning'}`}>{artifact.reviewStatus === 'reviewed' ? 'Reviewed' : 'Needs review'}</span><span className="meta">Imported {date(artifact.importedAt)} · {artifact.provenance.provider}{artifact.provenance.model ? ` · ${artifact.provenance.model}` : ''}{artifact.provenance.cliVersion ? ` · CLI ${artifact.provenance.cliVersion}` : ''}</span></div><p className="preview-copy">{artifact.summary}</p><p className="muted">Provenance: local import. This artifact is tied to revision {artifact.revision}; it does not modify parsed text, edited text, or the original upload.</p><div className="imported-suggestions">{artifact.suggestions.map((suggestion, index) => <div className="imported-suggestion" key={`${artifact.id}-${index}`}><p><strong>Source:</strong> {suggestion.sourceText}</p><p><strong>Suggestion:</strong> {suggestion.text}</p>{artifact.reviewStatus === 'needs_review' && <div className="suggestion-actions"><Action onClick={() => void reviewArtifact(artifact, 'accept')} disabled={reviewingArtifactId !== null}><Check size={15} />Accept</Action><Action onClick={() => void reviewArtifact(artifact, 'reject')} disabled={reviewingArtifactId !== null}><X size={15} />Reject</Action></div>}</div>)}</div></article>)}</Panel></div></>;
 }
 function ResumeTemplatePreview({ markdown }: { markdown: string }) {
   return <div className="resume-template-preview" dangerouslySetInnerHTML={{ __html: renderResumeTemplate(toResumeTemplateData(markdown)) }} />;

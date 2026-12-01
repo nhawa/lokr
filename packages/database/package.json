@@ -16,6 +16,7 @@
     "test:integration": "vitest run src/migration.integration.test.ts"
   },
   "dependencies": {
+    "@lokr/core": "workspace:*",
     "drizzle-orm": "0.45.4",
     "postgres": "3.4.8",
     "server-only": "0.0.1"

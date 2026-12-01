@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import { opaqueIdSchema } from '../api-contract/common';
 import type { OwnerContext, ResumeRepository } from './repository';
+
+const extractionWorkerModule = '@lokr/resume-worker';
 import { LocalResumeFileStorage, unavailableResumeFileStorage } from './storage';
 
 export class ResumeError extends Error {
@@ -35,6 +37,17 @@ export function ownerFromRequest(request: Request): OwnerContext {
 }
 
 let backend: ResumeRepository | undefined;
+
+export async function triggerResumeExtraction(): Promise<void> {
+  if (process.env.LOKR_RESUME_EXTRACTION_TRIGGER !== 'in_process') return;
+
+  try {
+    const worker = await import(extractionWorkerModule);
+    void worker.start().catch(() => undefined);
+  } catch {
+    // The dedicated worker service remains responsible for processing when unavailable here.
+  }
+}
 
 export async function getResumeBackend(): Promise<ResumeRepository> {
   if (!backend) {

@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -z "${LOKR_TEST_DATABASE_URL:-}" ]]; then
-  echo "LOKR_TEST_DATABASE_URL must name a dedicated test database." >&2
+if [[ -f .env ]]; then
+  set -a
+  source .env
+  set +a
+fi
+
+if [[ -z "${DATABASE_URL:-}" ]]; then
+  echo "DATABASE_URL must be configured in .env or the environment." >&2
   exit 1
 fi
 
-if [[ "$LOKR_TEST_DATABASE_URL" == *"localhost"* || "$LOKR_TEST_DATABASE_URL" == *"127.0.0.1"* ]]; then
-  echo "Run migrations against the dedicated test database before this command." >&2
-else
-  echo "LOKR_TEST_DATABASE_URL must point to a local dedicated test database." >&2
-  exit 1
-fi
+case "$DATABASE_URL" in
+  *"localhost"*|*"127.0.0.1"*) ;;
+  *)
+    echo "DATABASE_URL must point to a local database for this command." >&2
+    exit 1
+    ;;
+esac
 
-export DATABASE_URL="$LOKR_TEST_DATABASE_URL"
 pnpm --filter @lokr/web test:db

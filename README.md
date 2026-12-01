@@ -102,7 +102,7 @@ flowchart TB
 lokr/
 ├── apps/
 │   ├── web/                    # Next.js UI and server (planned)
-│   └── ai-runner/              # Optional isolated CLI execution service (planned)
+│   └── ai-runner/              # Optional IPC-only CLI runner scaffold; disabled pending an official CLI PoC
 ├── packages/
 │   ├── core/                   # Domain and application logic
 │   ├── database/               # Drizzle schemas, migrations, repositories
@@ -164,7 +164,7 @@ pnpm start
 
 `pnpm start` runs database migrations before starting Next.js. Migrations use a transaction-scoped PostgreSQL advisory lock with Lokr's reserved signed-int32 key pair `(1817243642, 1)`, and a migration ledger, so concurrent local starts serialize bootstrap, check, and apply steps. If `DATABASE_URL` is missing, PostgreSQL is unavailable, or migration fails, startup stops and Next.js does not start. Use `pnpm dev` only when you intentionally need the UI development server without running migrations.
 
-The concurrency integration test is opt-in: set `LOKR_TEST_DATABASE_URL` to a database whose name includes `lokr_test`, then run `pnpm --filter @lokr/database test:integration`. It creates and removes a unique schema; ordinary database tests exclude it.
+The migration-concurrency integration test is opt-in: run `pnpm --filter @lokr/database test:integration` with `LOKR_TEST_DATABASE_URL` set to a dedicated database whose name includes `lokr_test`. It creates and removes a unique schema; ordinary database tests exclude it.
 
 ### Database backup and restore
 
@@ -202,14 +202,13 @@ For host development, `RESUME_STORAGE_PATH` defaults to `.data/resumes` under th
 
 ### Database integration tests
 
-Run the integration-test command only with an explicitly supplied dedicated local test database URL. The normal test suite does not require PostgreSQL.
+The local-import and resume-repository integration tests use the existing host-development `DATABASE_URL` from `.env` (or the environment). They create a randomly named schema and remove it after the run, leaving the configured database's `public` schema untouched. The normal test suite does not require PostgreSQL.
 
 ```bash
-LOKR_TEST_DATABASE_URL=postgresql://lokr:password@127.0.0.1:5432/lokr_test \
-  pnpm --filter @lokr/web test:db
+scripts/test-resume-db.sh
 ```
 
-Apply migrations to that dedicated test database first. Never use a production database URL for this command.
+The configured database must be local (`localhost` or `127.0.0.1`). Start it before the command; the tests apply migrations only inside their temporary schema.
 
 ## Out of Scope for MVP v0.1
 
@@ -219,7 +218,7 @@ The goal is to deliver one reliable, end-to-end application-management workflow 
 
 ## Security and Privacy
 
-Resumes, job descriptions, and AI credentials may contain sensitive information. The implementation must enforce owner authentication, secure uploads, private file storage, encrypted API keys at rest, secret redaction in logs, and least-privilege AI Runner execution. Users should understand when resume content is sent to an external AI provider.
+Resumes, job descriptions, and AI credentials may contain sensitive information. The implementation must enforce owner authentication, secure uploads, private file storage, browser-local-only BYOK API keys that are never sent to or stored by the server, secret redaction in logs, and least-privilege AI Runner execution. Users should understand when resume content is sent to an external AI provider.
 
 Review the [Security and Privacy Threat Model](docs/SECURITY.md) before implementing uploads or AI integrations. **Never commit** `.env` files, personal resumes, API keys, or CLI authentication tokens.
 

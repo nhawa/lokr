@@ -1,7 +1,7 @@
 # AI Gateway & Subscription/CLI integration specification
 
 ## Connection types
-- `api`: user supplies official API key (BYOK) and chooses model. Key stored encrypted at rest; never passed to browser.
+- `api`: user supplies an official API key (BYOK) and chooses a model. The key stays only in browser-local storage; it is never sent to or stored by the Lokr server.
 - `cli`: official CLI installed and authenticated in **runner's** execution environment (e.g., Codex CLI, Claude Code) if documented integration supports it and terms permit. Lokr does not proxy/capture tokens or simulate a first-party web client.
 - `local`: optional Ollama/local inference adapter (P1, not required for first vertical slice).
 
@@ -38,6 +38,10 @@ LLM may suggest rewrites and ordering **without adding unverified claims**. Ever
 Return staged questions with question text, rationale, key talking points, and suggested answer structure derived from job requirements and the candidate's verified CV. Support textual practice in MVP. The Huru-style interview stepper/camera/mic is inspiration, not necessarily MVP implementation.
 
 ## CLI runner contract
+- The web application uses the typed IPC client in `apps/web/src/lib/ai-runner/client.ts`; it has no subprocess capability and requires a fixed JSON response validated by `apps/web/src/lib/ai-runner/contract.ts` before any result is accepted.
+- Protocol v1 request/response envelopes include matching `requestId` and `taskId`, a fixed schema version, bounded task options, and only `completed`, `failed`, or `cancelled` results. Malformed or mismatched responses fail closed as `bad_response`.
+- The transport is deliberately not wired to a socket or CLI yet. `apps/ai-runner` validates the fixed protocol over standard input/output only and returns `UNSUPPORTED`; it neither opens a listener nor spawns a provider CLI. The future runner owns Unix-socket authentication and process spawning; the web app must never send credentials or spawn a provider CLI.
+- CV enrichment job persistence supports durable `pending`, `running`, `completed`, `failed`, and `cancelled` lifecycle states. A worker claims only pending work with a time-bounded lease; completion or safe failure is accepted only for the active, unexpired lease and the original CV revision/SHA-256 text-hash fence. This does not invoke a CLI.
 - Run as separate unprivileged process/service with minimal filesystem access, finite memory/CPU, temp directory and cleanup.
 - Explicit allowlist by executable identity (resolved path and pinned command), argv flags controlled by adapter; never generic `sh -c` or arbitrary user commands.
 - For agents whose CLI has tool-use/write capability: run in an empty isolated workspace and disable tools/approvals/permissions using **officially documented controls**; do not rely on a prompt alone. If safe restriction is not possible, mark adapter unsupported.

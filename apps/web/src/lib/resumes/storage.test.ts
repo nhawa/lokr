@@ -55,6 +55,15 @@ describe('LocalResumeFileStorage', () => {
     await expect(storage.remove('../outside')).rejects.toBeInstanceOf(ResumeStorageUnavailableError);
   });
 
+  it('reads only a valid stored file', async () => {
+    const root = await temporaryRoot();
+    const storage = await LocalResumeFileStorage.create(path.join(root, 'files'), path.join(root, 'public'));
+    const { storageKey } = await storage.put({ ownerId: 'owner', resumeId: 'resume', versionId: 'version', bytes: new Uint8Array([1]), mimeType: 'application/pdf' });
+
+    await expect(storage.read(storageKey)).resolves.toEqual(new Uint8Array([1]));
+    await expect(storage.read('../outside')).rejects.toBeInstanceOf(ResumeStorageUnavailableError);
+  });
+
   it('removes only a valid stored file', async () => {
     const root = await temporaryRoot();
     const storage = await LocalResumeFileStorage.create(path.join(root, 'files'), path.join(root, 'public'));
