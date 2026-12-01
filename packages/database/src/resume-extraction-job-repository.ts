@@ -55,7 +55,16 @@ export class ResumeExtractionJobRepository {
           leaseExpiresAt: resumeExtractionJobs.leaseExpiresAt,
         });
 
-      if (!claimed?.leaseToken || !claimed.leaseExpiresAt) return null;
+      if (!claimed) return null;
+      if (!claimed.leaseToken || !claimed.leaseExpiresAt) throw new Error('Claimed extraction job has no lease.');
+
+      const updatedVersions = await transaction
+        .update(resumeVersions)
+        .set({ extractionStatus: 'processing', updatedAt: sql`clock_timestamp()` })
+        .where(and(eq(resumeVersions.id, claimed.versionId), eq(resumeVersions.extractionStatus, 'queued')))
+        .returning({ id: resumeVersions.id });
+      if (updatedVersions.length !== 1) throw new Error('Extraction version is not queued.');
+
       return {
         id: claimed.id,
         versionId: claimed.versionId,
@@ -112,14 +121,16 @@ export class ResumeExtractionJobRepository {
 
       if (!failed) return false;
 
-      await transaction
+      const updatedVersions = await transaction
         .update(resumeVersions)
         .set({
           extractionStatus: 'failed',
           extractionFailureCategory: failureCategory,
           updatedAt: sql`clock_timestamp()`,
         })
-        .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.extractionStatus, 'processing')));
+        .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.extractionStatus, 'processing')))
+        .returning({ id: resumeVersions.id });
+      if (updatedVersions.length !== 1) throw new Error('Extraction version is not processing.');
 
       return true;
     });
@@ -159,7 +170,7 @@ export class ResumeExtractionJobRepository {
 
       if (!completed) return false;
 
-      await transaction
+      const updatedVersions = await transaction
         .update(resumeVersions)
         .set({
           extractionStatus: 'ready',
@@ -168,7 +179,9 @@ export class ResumeExtractionJobRepository {
           reviewStatus: 'needs_review',
           updatedAt: sql`clock_timestamp()`,
         })
-        .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.extractionStatus, 'processing')));
+        .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.extractionStatus, 'processing')))
+        .returning({ id: resumeVersions.id });
+      if (updatedVersions.length !== 1) throw new Error('Extraction version is not processing.');
 
       return true;
     });

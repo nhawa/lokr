@@ -20,6 +20,7 @@ export function contentSource(value: string): ContentSource {
 }
 
 export function extractionFailureCategory(value: string | null): ExtractionFailureCategory | null {
+  if (value === 'transient_parser_failure') return 'processing_unavailable';
   if (value === null || value === 'unsupported_document' || value === 'unreadable_document' || value === 'processing_unavailable') return value;
   throw new Error('Invalid persisted extraction failure category.');
 }

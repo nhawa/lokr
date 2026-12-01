@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, Check, CheckCircle2, ChevronDown, CircleAlert, Clipboard, Download, FileText, Files, LayoutDashboard, ListChecks, Menu, MessagesSquare, Plus, Search, Settings, Upload, WandSparkles, X } from 'lucide-react';
 import { addJob, counts, createSample, emptyWorkspace, filteredApplications, reviewDocument, stageLabel, stages, tasks, updateStage, validateUpload, type Application, type Job, type Resume, type Stage, type WorkspaceData } from '../lib/workspace-data';
 import { renderResumeTemplate, toResumeTemplateData } from '../lib/resume-template';
@@ -141,7 +141,7 @@ export default function Workspace() {
   function cvDetail() {
     if (!openDoc) return <NotFound back="#/cv" />;
     if (subroute === 'tailored' && openDoc.id.startsWith('D')) return <Tailored draft={openDoc} />;
-    return <DocumentEditor doc={openDoc} />;
+    return <DocumentEditor key={JSON.stringify([openDoc.id, openDoc.versionId])} doc={openDoc} />;
   }
   function jobsView() {
     const savedJobs = data.jobs.filter(job => data.applications.find(item => item.jobId === job.id)?.status === 'saved');
@@ -194,6 +194,12 @@ function MarkdownPreview({ text }: { text: string }) {
 }
 function DocumentEditor({ doc }: { doc: Resume }) {
   const workspace = useWorkspace(); const [text, setText] = useState(doc.text); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [enrichmentJob, setEnrichmentJob] = useState<CvEnrichmentJobResponse | null>(null); const [enrichmentError, setEnrichmentError] = useState(''); const [enrichmentBusy, setEnrichmentBusy] = useState(false); const dirty = text !== doc.text;
+  const previousServerText = useRef(doc.text);
+  useEffect(() => {
+    const previous = previousServerText.current;
+    previousServerText.current = doc.text;
+    setText(current => current === previous ? doc.text : current);
+  }, [doc.text]);
   const [localManifest, setLocalManifest] = useState<LocalImportManifestResponse | null>(null);
   const [localArtifact, setLocalArtifact] = useState<LocalImportArtifactResponse | null>(null);
   const [localResult, setLocalResult] = useState('');
