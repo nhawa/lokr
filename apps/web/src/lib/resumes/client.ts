@@ -28,7 +28,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function listResumes(): Promise<ResumeSummary[]> {
-  return (await request<ResumeListResponse>('')).data;
+  const resumes: ResumeSummary[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: ResumeListResponse = await request(cursor ? `?${new URLSearchParams({ cursor })}` : '');
+    resumes.push(...page.data);
+    cursor = page.page.nextCursor;
+  } while (cursor);
+  return resumes;
+}
+export async function listVersions(resumeId: string): Promise<ResumeVersionDetail[]> {
+  return (await request<{ data: ResumeVersionDetail[] }>(`/${resumeId}/versions`)).data;
 }
 export function getVersion(resumeId: string, versionId: string): Promise<ResumeVersionDetail> {
   return request(`/${resumeId}/versions/${versionId}`);

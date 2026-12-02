@@ -38,12 +38,13 @@ Supported codes: `malformed_request` (400), `validation_failed` (400), `export_r
 |---|---|---|---|
 | GET | `/api/v1/resumes` | query: `cursor`, `limit` (1–100), `direction` | paginated resume summaries |
 | POST | `/api/v1/resumes` | JSON `{ label, idempotencyKey? }` | resume summary |
+| GET | `/api/v1/resumes/{resumeId}/versions` | — | version details, newest first |
 | POST | `/api/v1/resumes/{resumeId}/versions` | `multipart/form-data`: file plus validated metadata | version summary |
 | GET | `/api/v1/resumes/{resumeId}/versions/{versionId}` | — | version detail |
 | PATCH | `/api/v1/resumes/{resumeId}/versions/{versionId}/content` | JSON `{ text, source, revision }` | version detail |
 | POST | `/api/v1/resumes/{resumeId}/versions/{versionId}/review` | JSON `{ revision, confirm: true }` | version detail |
 
-Collection responses are `{ "data": [...], "page": { "nextCursor": null, "limit": 25 } }`. IDs, cursors, revision tokens, and request IDs are opaque. Timestamps are ISO 8601 UTC. Create/upload calls accept an optional idempotency key; implementations must bind it to the authenticated owner and request semantics.
+Resume collection responses are `{ "data": [...], "page": { "nextCursor": null, "limit": 25 } }`. Version history responses are `{ "data": [...] }`. IDs, cursors, revision tokens, and request IDs are opaque. Timestamps are ISO 8601 UTC. Create/upload calls accept an optional idempotency key; implementations must bind it to the authenticated owner and request semantics.
 
 Resume summaries intentionally exclude parsed and edited text. Version detail includes original document metadata (`filename`, MIME type, byte size, checksum, upload timestamp), extraction and review state, and content only when available. Storage paths and keys are never public.
 

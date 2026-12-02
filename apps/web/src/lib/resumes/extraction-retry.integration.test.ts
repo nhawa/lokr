@@ -13,6 +13,7 @@ vi.mock('./backend', async importOriginal => ({ ...await importOriginal<typeof B
 
 import { PostgresResumeRepository } from './postgres-repository';
 import { POST } from '../../app/api/v1/resumes/[resumeId]/versions/[versionId]/retry/route';
+import { GET as listVersions } from '../../app/api/v1/resumes/[resumeId]/versions/route';
 
 const schema = `lokr_retry_test_${randomUUID().replaceAll('-', '')}`;
 const quotedSchema = `"${schema}"`;
@@ -46,6 +47,30 @@ describe('extraction retry API', () => {
   });
   beforeEach(async () => { await connection!.sql.unsafe(`TRUNCATE TABLE ${quotedSchema}.resumes CASCADE`); });
   afterAll(async () => { if (connection) { try { await connection.sql.unsafe(`DROP SCHEMA IF EXISTS ${quotedSchema} CASCADE`); } finally { await connection.close(); } } });
+
+  it('lists full versions newest first and isolates missing, archived, and other owners’ resumes', async () => {
+    const { resumeId, versionId } = await seed();
+    const newerId = id('version');
+    await connection!.db.insert(resumeVersions).values({ id: newerId, resumeId, version: 2, extractionStatus: 'ready', reviewStatus: 'needs_review', revision: id('revision'), parsedText: 'New version' });
+    await connection!.db.insert(resumeFiles).values({ id: id('file'), versionId: newerId, filename: 'new.pdf', mimeType: 'application/pdf', checksum: `sha256:${'b'.repeat(64)}`, byteSize: 20n, storageKey: id('storage') });
+    const get = (target: string, ownerId = owner) => listVersions(
+      new Request('http://localhost/versions', { headers: { 'x-lokr-owner-id': ownerId } }),
+      { params: Promise.resolve({ resumeId: target }) },
+    );
+    const response = await get(resumeId);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: [
+      { id: newerId, version: 2, document: { filename: 'new.pdf' }, content: { parsedText: 'New version' } },
+      { id: versionId, version: 1, extractionFailureCategory: 'processing_unavailable', content: null },
+    ] });
+    expect((await get(resumeId, 'owner_other_123')).status).toBe(404);
+    expect((await get(id('resume'))).status).toBe(404);
+    const emptyId = id('resume');
+    await connection!.db.insert(resumes).values({ id: emptyId, ownerId: owner, label: 'Empty' });
+    expect(await (await get(emptyId)).json()).toEqual({ data: [] });
+    await connection!.db.update(resumes).set({ archivedAt: new Date() }).where(eq(resumes.id, resumeId));
+    expect((await get(resumeId)).status).toBe(404);
+  });
 
   it('atomically retries once under concurrent requests and clears the old lease', async () => {
     const ids = await seed();

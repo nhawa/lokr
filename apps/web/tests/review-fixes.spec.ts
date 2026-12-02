@@ -106,6 +106,10 @@ test('server refresh preserves an edited draft and switching versions resets the
     }
     if (path === '/api/v1/resumes' && method === 'POST') return route.fulfill({ json: summary(resumeId, versionId, 'sample.pdf') });
     if (path.endsWith('/versions') && method === 'POST') return route.fulfill({ json: version(versionId, resumeId) });
+    if (path.endsWith('/versions') && method === 'GET') {
+      const second = path.includes(secondResume);
+      return route.fulfill({ json: { data: [second ? version(secondVersion, secondResume, secondText) : version(versionId, resumeId, refreshedText)] } });
+    }
     if (path.includes(secondVersion)) return route.fulfill({ json: version(secondVersion, secondResume, secondText) });
     return route.fulfill({ json: version(versionId, resumeId, initialListFinished ? refreshedText : extractedText) });
   });
@@ -116,7 +120,7 @@ test('server refresh preserves an edited draft and switching versions resets the
   await expect(editor).toHaveValue(extractedText);
   const draft = '# My unsaved draft\n\nKeep this text';
   await editor.fill(draft);
-  const secondVersionResponse = page.waitForResponse(response => response.url().endsWith(`/versions/${secondVersion}`));
+  const secondVersionResponse = page.waitForResponse(response => response.url().endsWith(`/${secondResume}/versions`));
   list.resolve();
   await secondVersionResponse;
   await expect(page.locator('.page-heading')).toContainText('refreshed.pdf');
@@ -141,6 +145,7 @@ test('extraction failure can be retried, with safe errors and status updates', a
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
     if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: [detail()] } });
     if (path.endsWith('/retry')) {
       if (rejectRetry) return route.fulfill({ status: 409, json: { detail: 'Retry is not available.' } });
       state = 'queued';
@@ -167,12 +172,11 @@ test('extraction failure can be retried, with safe errors and status updates', a
 });
 
 test('polling errors offer manual refresh without exposing server details', async ({ page }) => {
-  let failed = false;
   await page.route('**/api/v1/resumes**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
     if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
-    if (!failed) { failed = true; return route.fulfill({ json: version(versionId, resumeId) }); }
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: [version(versionId, resumeId)] } });
     return route.fulfill({ status: 500, json: { detail: 'sensitive parser detail' } });
   });
   await page.goto(`/#/cv/${versionId}`);
@@ -190,6 +194,7 @@ test('a polling timeout leaves a manual refresh available', async ({ page }) => 
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
     if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: [version(versionId, resumeId)] } });
     return route.fulfill({ json: version(versionId, resumeId, ready ? extractedText : undefined) });
   });
   await page.goto(`/#/cv/${versionId}`);
@@ -201,4 +206,46 @@ test('a polling timeout leaves a manual refresh available', async ({ page }) => 
   await page.getByRole('button', { name: 'Refresh status' }).click();
   await expect(status).toContainText('Ready');
   await expect(page.getByLabel('CV source (Markdown)')).toHaveValue(extractedText);
+});
+
+test('browses versions and uploads another file without losing a draft', async ({ page }) => {
+  const newerId = 'version_test_newer';
+  const older = version(versionId, resumeId, extractedText);
+  const newer = { ...version(newerId, resumeId, secondText), version: 2 };
+  let uploaded = false;
+  let failUpload = true;
+  await page.route('**/api/v1/resumes**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
+    if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: { nextCursor: null, limit: 25 } } });
+    if (path.endsWith('/versions') && route.request().method() === 'POST') {
+      if (failUpload) return route.fulfill({ status: 503, json: { detail: 'Upload unavailable.' } });
+      uploaded = true;
+      return route.fulfill({ json: newer });
+    }
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: uploaded ? [newer, older] : [older] } });
+    return route.fulfill({ json: path.endsWith(newerId) ? newer : older });
+  });
+  await page.goto(`/#/cv/${versionId}`);
+  const editor = page.getByLabel('CV source (Markdown)');
+  await expect(editor).toHaveValue(extractedText);
+  await editor.fill('Unsaved draft');
+  const versions = page.getByRole('region', { name: 'CV versions' });
+  await versions.locator('input[type=file]').setInputFiles({ name: 'new.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\n') });
+  await versions.getByRole('button', { name: 'Upload CV' }).click();
+  await expect(versions.getByRole('alert')).toHaveText('Upload unavailable.');
+  failUpload = false;
+  await versions.getByRole('button', { name: 'Upload CV' }).click();
+  await expect(versions.getByText('Version uploaded.', { exact: false })).toBeVisible();
+  await expect(editor).toHaveValue('Unsaved draft');
+  page.once('dialog', dialog => dialog.dismiss());
+  await versions.getByRole('button', { name: `Open version ${newerId}` }).click();
+  await expect(editor).toHaveValue('Unsaved draft');
+  page.once('dialog', dialog => dialog.accept());
+  await versions.getByRole('button', { name: `Open version ${newerId}` }).click();
+  await expect(editor).toHaveValue(secondText);
+  await page.reload();
+  await expect(editor).toHaveValue(secondText);
+  await page.getByRole('button', { name: `Open version ${versionId}` }).click();
+  await expect(editor).toHaveValue(extractedText);
 });

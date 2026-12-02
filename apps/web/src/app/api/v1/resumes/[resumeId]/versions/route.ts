@@ -7,6 +7,15 @@ export const runtime = 'nodejs';
 
 type Context = { params: Promise<{ resumeId: string }> };
 
+export async function GET(request: Request, { params }: Context): Promise<Response> {
+  const id = requestId();
+  try {
+    const { resumeId } = await params;
+    const versions = await (await getResumeBackend()).listVersions(ownerFromRequest(request), resumeId);
+    return Response.json({ data: versions });
+  } catch (error) { return resumeErrorResponse(error, id); }
+}
+
 export async function POST(request: Request, { params }: Context): Promise<Response> {
   const id = requestId();
   try {

@@ -105,6 +105,22 @@ export class PostgresResumeRepository implements ResumeRepository {
     }
   }
 
+  async listVersions(owner: OwnerContext, resumeId: string): Promise<ResumeVersionDetail[]> {
+    const [parent] = await getDatabase().select({ id: resumes.id }).from(resumes)
+      .where(and(eq(resumes.id, resumeId), eq(resumes.ownerId, owner.ownerId), isNull(resumes.archivedAt)))
+      .limit(1);
+    if (!parent) throw new ResumeError('not_found');
+
+    const rows = await getDatabase()
+      .select({ id: resumeVersions.id, resumeId: resumeVersions.resumeId, version: resumeVersions.version, filename: resumeFiles.filename, mimeType: resumeFiles.mimeType, byteSize: resumeFiles.byteSize, checksum: resumeFiles.checksum, uploadedAt: resumeFiles.uploadedAt, extractionStatus: resumeVersions.extractionStatus, reviewStatus: resumeVersions.reviewStatus, extractionFailureCategory: resumeVersions.extractionFailureCategory, parsedText: resumeVersions.parsedText, editedText: resumeVersions.editedText, source: resumeVersions.source, revision: resumeVersions.revision, reviewedAt: resumeVersions.reviewedAt, createdAt: resumeVersions.createdAt, updatedAt: resumeVersions.updatedAt })
+      .from(resumeVersions)
+      .innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id))
+      .innerJoin(resumeFiles, eq(resumeFiles.versionId, resumeVersions.id))
+      .where(and(eq(resumeVersions.resumeId, resumeId), eq(resumes.ownerId, owner.ownerId), isNull(resumes.archivedAt)))
+      .orderBy(desc(resumeVersions.version));
+    return rows.map(mapResumeVersion);
+  }
+
   async detailFor(owner: OwnerContext, resumeId: string, versionId: string): Promise<ResumeVersionDetail> {
     const row = await this.versionRow(owner, resumeId, versionId);
     if (!row) throw new ResumeError('not_found');

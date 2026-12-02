@@ -12,6 +12,7 @@ export type OwnerContext = Readonly<{ ownerId: string }>;
 export interface ResumeRepository {
   create(owner: OwnerContext, label: string): Promise<ResumeSummary>;
   list(owner: OwnerContext, query: PaginationQuery): Promise<ResumeListResponse>;
+  listVersions(owner: OwnerContext, resumeId: string): Promise<ResumeVersionDetail[]>;
   upload(owner: OwnerContext, resumeId: string, metadata: UploadVersionMetadata, bytes: Uint8Array): Promise<ResumeVersionDetail>;
   detailFor(owner: OwnerContext, resumeId: string, versionId: string): Promise<ResumeVersionDetail>;
   retryExtraction(owner: OwnerContext, resumeId: string, versionId: string): Promise<ResumeVersionDetail>;
