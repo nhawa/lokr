@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** A runnable Next.js and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication and the full application workflow are not implemented yet. Resume metadata, versions, extraction queue rows, audit records, and original-file bytes are persisted privately; extraction processing is not enabled yet.
+> **Project status: MVP v0.1 — under development.** A runnable Next.js, resume extraction worker, and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication and the full application workflow are not implemented yet. The owner header is not authentication, and resume parsing is not sandboxed; this is not production-ready.
 
 ## Why Lokr?
 
@@ -141,21 +141,21 @@ Requirements: Docker Compose, Node.js 22+, and pnpm.
    cp .env.example .env
    ```
 
-2. Start the app and PostgreSQL. The web app is bound to loopback only.
+2. On upgrades, stop the app and worker before migrating: `docker compose --env-file .env -f deploy/self-hosted/compose.yaml stop app worker`. Apply migrations explicitly using the image built from the current checkout. They are not run on service startup.
+
+   ```bash
+   docker compose --env-file .env -f deploy/self-hosted/compose.yaml --profile migrate run --build --rm migrate
+   ```
+
+3. Start the app, extraction worker, and PostgreSQL. The web app is bound to loopback only.
 
    ```bash
    docker compose --env-file .env -f deploy/self-hosted/compose.yaml up --build -d
    ```
 
-3. Apply migrations explicitly. They are not run on every app startup.
+4. Open http://127.0.0.1:3000. The worker processes queued resume extractions separately and restarts unless stopped.
 
-   ```bash
-   docker compose --env-file .env -f deploy/self-hosted/compose.yaml --profile migrate run --rm migrate
-   ```
-
-4. Open http://127.0.0.1:3000.
-
-For host development, start PostgreSQL with Compose, then start the app from the repository root. `DATABASE_URL` in `.env` is for host commands; Compose services use the internal `db` hostname. This host-only shortcut does not change the Docker Compose workflow above: Compose migrations remain an explicit one-shot `migrate` profile operation.
+For host development, start PostgreSQL with Compose, then start the app from the repository root. `DATABASE_URL` in `.env` is for host commands; Compose services use the internal `db` hostname. Run the resume worker separately with `NODE_OPTIONS=--conditions=react-server pnpm --filter @lokr/resume-worker start`, supplying the same database and an absolute `RESUME_STORAGE_PATH` shared with the app. Compose migrations remain an explicit one-shot `migrate` profile operation.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -182,7 +182,7 @@ cat lokr.dump | docker compose --env-file .env -f deploy/self-hosted/compose.yam
   sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists'
 ```
 
-Resume metadata, versions, queued extraction jobs, and audit records are persisted in PostgreSQL. Original CV bytes are stored separately in the private named `resume-files` Docker volume, mounted only into the app at `/var/lib/lokr/resumes`; the app does not expose a public file route. Extraction workers are not implemented, so queued documents remain queued.
+Resume metadata, versions, extraction jobs, and audit records are persisted in PostgreSQL. Original CV bytes are stored separately in the private named `resume-files` Docker volume, mounted into both the app and the extraction worker at `/var/lib/lokr/resumes`; the app does not expose a public file route. Extraction uses leased jobs with bounded automatic and manual retries.
 
 Back up the resume-files volume together with the database metadata:
 
@@ -191,7 +191,7 @@ docker run --rm -v lokr_resume-files:/data -v "$PWD":/backup alpine \
   tar czf /backup/lokr-resume-files.tar.gz -C /data .
 ```
 
-Restore only into a stopped Lokr app after restoring the matching database backup:
+Restore only after stopping both the Lokr app and worker, and after restoring the matching database backup:
 
 ```bash
 docker run --rm -v lokr_resume-files:/data -v "$PWD":/backup alpine \

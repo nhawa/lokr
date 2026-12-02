@@ -33,6 +33,9 @@ export async function listResumes(): Promise<ResumeSummary[]> {
 export function getVersion(resumeId: string, versionId: string): Promise<ResumeVersionDetail> {
   return request(`/${resumeId}/versions/${versionId}`);
 }
+export function retryExtraction(resumeId: string, versionId: string): Promise<ResumeVersionDetail> {
+  return request(`/${resumeId}/versions/${versionId}/retry`, { method: 'POST' });
+}
 export async function waitForExtraction(resumeId: string, versionId: string, options: { intervalMs?: number; timeoutMs?: number } = {}): Promise<ResumeVersionDetail> {
   const intervalMs = options.intervalMs ?? 1_000;
   const timeoutMs = options.timeoutMs ?? 60_000;

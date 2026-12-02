@@ -1,0 +1,95 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDatabaseConnection, ResumeExtractionJobRepository, resumeExtractionJobs, resumeFiles, resumes, resumeVersions } from '@lokr/database';
+import type { DatabaseConnection } from '@lokr/database';
+import type * as DatabaseModule from '@lokr/database';
+import type * as BackendModule from './backend';
+import { applyMigrations } from '@lokr/database/migration';
+import { eq } from 'drizzle-orm';
+
+vi.mock('server-only', () => ({}));
+vi.mock('@lokr/database', async importOriginal => ({ ...await importOriginal<typeof DatabaseModule>(), getDatabase: () => connection!.db }));
+vi.mock('./backend', async importOriginal => ({ ...await importOriginal<typeof BackendModule>(), getResumeBackend: async () => repository, triggerResumeExtraction: async () => {} }));
+
+import { PostgresResumeRepository } from './postgres-repository';
+import { POST } from '../../app/api/v1/resumes/[resumeId]/versions/[versionId]/retry/route';
+
+const schema = `lokr_retry_test_${randomUUID().replaceAll('-', '')}`;
+const quotedSchema = `"${schema}"`;
+let connection: DatabaseConnection | undefined;
+const repository = new PostgresResumeRepository();
+const owner = 'owner_test_123';
+const id = (prefix: string) => `${prefix}_${randomUUID().replaceAll('-', '')}`;
+
+async function seed(category = 'transient_parser_failure', manualRetries = 0) {
+  const resumeId = id('resume'), versionId = id('version'), jobId = id('job');
+  await connection!.db.insert(resumes).values({ id: resumeId, ownerId: owner, label: 'Resume' });
+  await connection!.db.insert(resumeVersions).values({ id: versionId, resumeId, version: 1, extractionStatus: 'failed', extractionFailureCategory: category, reviewStatus: 'not_ready', revision: id('revision') });
+  await connection!.db.insert(resumeFiles).values({ id: id('file'), versionId, filename: 'resume.pdf', mimeType: 'application/pdf', checksum: `sha256:${'a'.repeat(64)}`, byteSize: 10n, storageKey: id('storage') });
+  await connection!.db.insert(resumeExtractionJobs).values({ id: jobId, versionId, status: 'failed', attempts: 3, manualRetries, failureCategory: category, leaseToken: 'old_token', leaseExpiresAt: new Date(0), lockedAt: new Date(0), lockedBy: 'old_worker' });
+  return { resumeId, versionId, jobId };
+}
+
+async function call(ids: { resumeId: string; versionId: string }, ownerId = owner) {
+  return POST(new Request('http://localhost/retry', { method: 'POST', headers: { 'x-lokr-owner-id': ownerId } }), { params: Promise.resolve(ids) });
+}
+
+describe('extraction retry API', () => {
+  beforeAll(async () => {
+    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for retry integration tests');
+    const admin = createDatabaseConnection(process.env.DATABASE_URL);
+    try { await admin.sql.unsafe(`CREATE SCHEMA ${quotedSchema}`); } finally { await admin.close(); }
+    const url = new URL(process.env.DATABASE_URL);
+    url.searchParams.set('search_path', `${schema},public`);
+    connection = createDatabaseConnection(url.toString());
+    await applyMigrations(connection);
+  });
+  beforeEach(async () => { await connection!.sql.unsafe(`TRUNCATE TABLE ${quotedSchema}.resumes CASCADE`); });
+  afterAll(async () => { if (connection) { try { await connection.sql.unsafe(`DROP SCHEMA IF EXISTS ${quotedSchema} CASCADE`); } finally { await connection.close(); } } });
+
+  it('atomically retries once under concurrent requests and clears the old lease', async () => {
+    const ids = await seed();
+    const responses = await Promise.all([call(ids), call(ids)]);
+    expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
+    expect(await responses.find(response => response.status === 200)!.json()).toMatchObject({ extractionStatus: 'queued', extractionFailureCategory: null, content: null });
+    const [job] = await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, ids.jobId));
+    const [version] = await connection!.db.select().from(resumeVersions).where(eq(resumeVersions.id, ids.versionId));
+    expect(job).toMatchObject({ status: 'queued', attempts: 0, manualRetries: 1, leaseToken: null, leaseExpiresAt: null, lockedAt: null, lockedBy: null, failureCategory: null, nextAttemptAt: null });
+    expect(await new ResumeExtractionJobRepository(connection!.db).complete(ids.jobId, ids.versionId, 'old_token', 'stale text')).toBe(false);
+    expect(version).toMatchObject({ extractionStatus: 'queued', extractionFailureCategory: null });
+  });
+
+  it('allows two manual cycles but rejects a third', async () => {
+    const ids = await seed('processing_unavailable');
+    for (let retry = 0; retry < 2; retry++) {
+      expect((await call(ids)).status).toBe(200);
+      await connection!.db.update(resumeExtractionJobs).set({ status: 'failed', attempts: 3, failureCategory: 'processing_unavailable' }).where(eq(resumeExtractionJobs.id, ids.jobId));
+      await connection!.db.update(resumeVersions).set({ extractionStatus: 'failed', extractionFailureCategory: 'processing_unavailable' }).where(eq(resumeVersions.id, ids.versionId));
+    }
+    expect((await call(ids)).status).toBe(409);
+    const [job] = await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, ids.jobId));
+    expect(job).toMatchObject({ status: 'failed', attempts: 3, manualRetries: 2 });
+  });
+
+  it.each(['unsupported_document', 'unreadable_document'])('rejects non-retryable %s failures', async category => {
+    const ids = await seed(category);
+    expect((await call(ids)).status).toBe(409);
+    const [job] = await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, ids.jobId));
+    expect(job).toMatchObject({ status: 'failed', manualRetries: 0, failureCategory: category });
+  });
+
+  it('does not reveal or modify another owner’s version', async () => {
+    const ids = await seed();
+    expect((await call(ids, 'owner_other_123')).status).toBe(404);
+    const [job] = await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, ids.jobId));
+    expect(job).toMatchObject({ status: 'failed', manualRetries: 0 });
+  });
+
+  it('rejects a mismatched version state without changing the job', async () => {
+    const ids = await seed();
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'queued', extractionFailureCategory: null }).where(eq(resumeVersions.id, ids.versionId));
+    expect((await call(ids)).status).toBe(409);
+    const [job] = await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, ids.jobId));
+    expect(job).toMatchObject({ status: 'failed', attempts: 3, manualRetries: 0 });
+  });
+});

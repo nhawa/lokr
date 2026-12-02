@@ -130,3 +130,75 @@ test('server refresh preserves an edited draft and switching versions resets the
   await page.evaluate(() => { window.location.hash = '#/cv/version_test_1'; });
   await expect(editor).toHaveValue(refreshedText);
 });
+
+test('extraction failure can be retried, with safe errors and status updates', async ({ page }) => {
+  let state: 'failed' | 'queued' | 'processing' | 'ready' = 'failed';
+  let rejectRetry = true;
+  const detail = () => state === 'ready'
+    ? version(versionId, resumeId, extractedText)
+    : { ...version(versionId, resumeId), extractionStatus: state, extractionFailureCategory: state === 'failed' ? 'processing_unavailable' : null };
+  await page.route('**/api/v1/resumes**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
+    if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    if (path.endsWith('/retry')) {
+      if (rejectRetry) return route.fulfill({ status: 409, json: { detail: 'Retry is not available.' } });
+      state = 'queued';
+      return route.fulfill({ json: detail() });
+    }
+    return route.fulfill({ json: detail() });
+  });
+  await page.goto(`/#/cv/${versionId}`);
+  const status = page.getByRole('region', { name: 'Extraction status' });
+  await expect(status).toContainText('Failed');
+  await expect(status).toContainText('temporarily unavailable');
+  await page.getByRole('button', { name: 'Retry extraction' }).click();
+  await expect(status.getByRole('alert')).toHaveText('Retry is not available. The retry limit may have been reached.');
+  rejectRetry = false;
+  await page.getByRole('button', { name: 'Retry extraction' }).click();
+  await expect(status).toContainText('Queued');
+  state = 'processing';
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(status).toContainText('Processing');
+  state = 'ready';
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(status).toContainText('Ready');
+  await expect(page.getByLabel('CV source (Markdown)')).toHaveValue(extractedText);
+});
+
+test('polling errors offer manual refresh without exposing server details', async ({ page }) => {
+  let failed = false;
+  await page.route('**/api/v1/resumes**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
+    if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    if (!failed) { failed = true; return route.fulfill({ json: version(versionId, resumeId) }); }
+    return route.fulfill({ status: 500, json: { detail: 'sensitive parser detail' } });
+  });
+  await page.goto(`/#/cv/${versionId}`);
+  const status = page.getByRole('region', { name: 'Extraction status' });
+  await expect(status.getByRole('alert')).toHaveText('Could not refresh extraction status.');
+  await expect(status).toContainText('Automatic status updates stopped');
+  await expect(status).not.toContainText('sensitive parser detail');
+  await expect(page.getByRole('button', { name: 'Refresh status' })).toBeEnabled();
+});
+
+test('a polling timeout leaves a manual refresh available', async ({ page }) => {
+  let ready = false;
+  await page.clock.install();
+  await page.route('**/api/v1/resumes**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
+    if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    return route.fulfill({ json: version(versionId, resumeId, ready ? extractedText : undefined) });
+  });
+  await page.goto(`/#/cv/${versionId}`);
+  const status = page.getByRole('region', { name: 'Extraction status' });
+  await expect(status).toContainText('Queued');
+  await page.clock.fastForward(61_000);
+  await expect(status).toContainText('Automatic status updates stopped');
+  ready = true;
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(status).toContainText('Ready');
+  await expect(page.getByLabel('CV source (Markdown)')).toHaveValue(extractedText);
+});

@@ -28,7 +28,6 @@ services:
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       NEXT_TELEMETRY_DISABLED: "1"
       RESUME_STORAGE_PATH: /var/lib/lokr/resumes
-      LOKR_RESUME_EXTRACTION_TRIGGER: in_process
     volumes:
       - resume-files:/var/lib/lokr/resumes
     depends_on:
@@ -41,7 +40,9 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
     environment:
+      NODE_OPTIONS: --conditions=react-server
       DATABASE_HOST: db
       DATABASE_PORT: "5432"
       DATABASE_NAME: ${POSTGRES_DB:-lokr}

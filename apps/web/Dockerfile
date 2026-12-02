@@ -26,7 +26,9 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs \
-  && adduser --system --uid 1001 nextjs
+  && adduser --system --uid 1001 nextjs \
+  && mkdir -p /var/lib/lokr/resumes \
+  && chown nextjs:nodejs /var/lib/lokr/resumes
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web ./apps/web
 COPY --from=builder --chown=nextjs:nodejs /app/apps/worker ./apps/worker
 COPY --from=builder --chown=nextjs:nodejs /app/packages/core ./packages/core

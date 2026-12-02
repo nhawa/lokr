@@ -11,7 +11,6 @@ export function validationResponse(id: string, error: ZodError): Response {
 
 export function resumeErrorResponse(error: unknown, id: string): Response {
   if (error instanceof ResumeError) return problemResponse(problem(error.code, id));
-  const details = error instanceof Error ? { name: error.name, message: error.message } : { value: String(error) };
-  console.error('Unexpected resume API error', { requestId: id, ...details });
+  console.error('Unexpected resume API error', { requestId: id });
   return problemResponse(problem('internal_error', id));
 }

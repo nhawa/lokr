@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { CvEnrichmentFailureCategory } from '@lokr/core/ai/cv-enrichment-job';
-import type { ClaimedCvEnrichmentJob, CvEnrichmentJobRepository } from '@lokr/database';
+import type { ClaimedCvEnrichmentJob, CvEnrichmentJobRepository } from '@lokr/database/worker';
 
 export type CvEnrichmentProcessor = (job: ClaimedCvEnrichmentJob) => Promise<
   Readonly<{ status: 'completed' }> | Readonly<{ status: 'failed'; failureCategory: CvEnrichmentFailureCategory }>

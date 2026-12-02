@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 
-import { getDatabase, resumeFiles } from '@lokr/database';
+import type { DatabaseClient } from '@lokr/database/worker';
+import { resumeFiles } from '@lokr/database/worker';
 import { SafeLocalDocumentParser } from '@lokr/documents/local-parser';
 import { eq } from 'drizzle-orm';
 
@@ -30,10 +31,10 @@ async function readVerifiedFile(filePath: string, expectedSize: bigint, expected
   }
 }
 
-export function createLocalDocumentProcessor(): LocalDocumentProcessor {
+export function createLocalDocumentProcessor(database: DatabaseClient): LocalDocumentProcessor {
   return new LocalDocumentProcessor({
     async open(versionId: string) {
-      const [file] = await getDatabase()
+      const [file] = await database
         .select({
           storageKey: resumeFiles.storageKey,
           mimeType: resumeFiles.mimeType,

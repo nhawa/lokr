@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { CvEnrichmentFailureCategory } from '@lokr/core/ai/cv-enrichment-job';
-import type { ClaimedCvEnrichmentJob } from '@lokr/database';
+import type { ClaimedCvEnrichmentJob } from '@lokr/database/worker';
 
 export type CvEnrichmentRunnerRequest = Readonly<{
   protocolVersion: 1;

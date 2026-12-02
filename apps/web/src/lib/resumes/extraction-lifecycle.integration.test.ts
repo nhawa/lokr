@@ -95,10 +95,10 @@ describe('resume extraction lifecycle integration', () => {
   it('records a failure on both job and version', async () => {
     const { jobId, versionId } = await seed();
     const { token } = await claim();
-    await expect(repository.fail(jobId, versionId, token, 'transient_parser_failure')).resolves.toBe(true);
+    await expect(repository.fail(jobId, versionId, token, 'unreadable_document')).resolves.toBe(true);
     expect(await snapshot(jobId, versionId)).toMatchObject({
-      job: { status: 'failed', leaseToken: null, failureCategory: 'transient_parser_failure' },
-      version: { extractionStatus: 'failed', parsedText: null, extractionFailureCategory: 'transient_parser_failure' },
+      job: { status: 'failed', leaseToken: null, failureCategory: 'unreadable_document' },
+      version: { extractionStatus: 'failed', parsedText: null, extractionFailureCategory: 'unreadable_document' },
     });
   });
 

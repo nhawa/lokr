@@ -13,6 +13,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@lokr/core": "workspace:*",
     "@lokr/database": "workspace:*",
     "@playwright/test": "1.65.1",
     "@radix-ui/react-alert-dialog": "^1.2.1",

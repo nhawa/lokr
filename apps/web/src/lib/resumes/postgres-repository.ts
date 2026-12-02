@@ -2,6 +2,7 @@ import 'server-only';
 
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { getDatabase, resumeAuditEvents, resumeExtractionJobs, resumeFiles, resumes, resumeVersions } from '@lokr/database';
+import { MAX_MANUAL_RETRIES } from '@lokr/core/resumes/extraction-job';
 
 import { MAX_UPLOAD_BYTES, type PaginationQuery } from '../api-contract/common';
 import { ResumeError, checksum, createOpaqueId, createRevision } from './backend';
@@ -110,6 +111,36 @@ export class PostgresResumeRepository implements ResumeRepository {
     return mapResumeVersion(row);
   }
 
+  async retryExtraction(owner: OwnerContext, resumeId: string, versionId: string): Promise<ResumeVersionDetail> {
+    return getDatabase().transaction(async transaction => {
+      const [parent] = await transaction.select({ id: resumes.id }).from(resumes)
+        .where(and(eq(resumes.id, resumeId), eq(resumes.ownerId, owner.ownerId), isNull(resumes.archivedAt))).for('update');
+      if (!parent) throw new ResumeError('not_found');
+      const time = now();
+      const [job] = await transaction.update(resumeExtractionJobs)
+        .set({ status: 'queued', attempts: 0, manualRetries: sql`${resumeExtractionJobs.manualRetries} + 1`, lockedAt: null, lockedBy: null, leaseToken: null, leaseExpiresAt: null, nextAttemptAt: null, cancelledAt: null, failureCategory: null, updatedAt: time })
+        .where(and(
+          eq(resumeExtractionJobs.versionId, versionId),
+          eq(resumeExtractionJobs.status, 'failed'),
+          sql`${resumeExtractionJobs.manualRetries} < ${MAX_MANUAL_RETRIES}`,
+          sql`${resumeExtractionJobs.failureCategory} IN ('processing_unavailable', 'transient_parser_failure')`,
+          sql`EXISTS (SELECT 1 FROM resume_versions v JOIN resumes r ON r.id = v.resume_id WHERE v.id = ${resumeExtractionJobs.versionId} AND v.resume_id = ${resumeId} AND v.extraction_status = 'failed' AND v.extraction_failure_category = ${resumeExtractionJobs.failureCategory} AND r.owner_id = ${owner.ownerId} AND r.archived_at IS NULL)`,
+        )).returning({ id: resumeExtractionJobs.id });
+      if (!job) {
+        await this.requireOwnedVersion(transaction, owner, resumeId, versionId, true);
+        throw new ResumeError('conflict');
+      }
+      const updated = await transaction.update(resumeVersions)
+        .set({ extractionStatus: 'queued', extractionFailureCategory: null, updatedAt: time })
+        .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.resumeId, resumeId), eq(resumeVersions.extractionStatus, 'failed')))
+        .returning({ id: resumeVersions.id });
+      if (updated.length !== 1) throw new ResumeError('conflict');
+      const row = await this.versionRow(owner, resumeId, versionId, transaction);
+      if (!row) throw new ResumeError('not_found');
+      return mapResumeVersion(row);
+    });
+  }
+
   async updateContent(owner: OwnerContext, resumeId: string, versionId: string, text: string, source: ContentSource, expectedRevision: string): Promise<ResumeVersionDetail> {
     return getDatabase().transaction(async (transaction) => {
       const time = now();
@@ -170,7 +201,7 @@ export class PostgresResumeRepository implements ResumeRepository {
   } | undefined> {
     const [row] = await database.select({ id: resumeVersions.id, resumeId: resumeVersions.resumeId, version: resumeVersions.version, filename: resumeFiles.filename, mimeType: resumeFiles.mimeType, byteSize: resumeFiles.byteSize, checksum: resumeFiles.checksum, uploadedAt: resumeFiles.uploadedAt, extractionStatus: resumeVersions.extractionStatus, reviewStatus: resumeVersions.reviewStatus, extractionFailureCategory: resumeVersions.extractionFailureCategory, parsedText: resumeVersions.parsedText, editedText: resumeVersions.editedText, source: resumeVersions.source, revision: resumeVersions.revision, reviewedAt: resumeVersions.reviewedAt, createdAt: resumeVersions.createdAt, updatedAt: resumeVersions.updatedAt })
       .from(resumeVersions).innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id)).innerJoin(resumeFiles, eq(resumeFiles.versionId, resumeVersions.id))
-      .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.resumeId, resumeId), eq(resumes.ownerId, owner.ownerId)));
+      .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.resumeId, resumeId), eq(resumes.ownerId, owner.ownerId), isNull(resumes.archivedAt)));
     return row;
   }
 }

@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 
 import { resumeExtractionJobs, resumeVersions } from './schema';
-import type { ExtractionFailureCategory } from '@lokr/core/resumes/extraction-job';
+import { isRetryableFailure, MAX_AUTOMATIC_ATTEMPTS, type ExtractionFailureCategory } from '@lokr/core/resumes/extraction-job';
 
 import type { DatabaseClient } from './client';
 
@@ -21,6 +21,40 @@ export class ResumeExtractionJobRepository {
 
   async claimNext(workerId: string, leaseToken: string): Promise<ClaimedResumeExtractionJob | null> {
     return this.database.transaction(async (transaction) => {
+      // Recover one abandoned lease per claim. Locking the job serializes recovery
+      // with renewals and completions from the previous worker.
+      const [expired] = await transaction
+        .select({ id: resumeExtractionJobs.id, versionId: resumeExtractionJobs.versionId, attempts: resumeExtractionJobs.attempts })
+        .from(resumeExtractionJobs)
+        .where(and(
+          eq(resumeExtractionJobs.status, 'processing'),
+          or(isNull(resumeExtractionJobs.leaseExpiresAt), lte(resumeExtractionJobs.leaseExpiresAt, sql`clock_timestamp()`)),
+        ))
+        .orderBy(asc(resumeExtractionJobs.leaseExpiresAt))
+        .limit(1)
+        .for('update', { skipLocked: true });
+
+      if (expired) {
+        const retry = expired.attempts < MAX_AUTOMATIC_ATTEMPTS;
+        await transaction.update(resumeExtractionJobs).set({
+          status: retry ? 'queued' : 'failed',
+          lockedAt: null,
+          lockedBy: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          nextAttemptAt: retry ? sql`clock_timestamp() + make_interval(secs => power(2, ${expired.attempts})::integer)` : null,
+          failureCategory: retry ? null : 'processing_unavailable',
+          updatedAt: sql`clock_timestamp()`,
+        }).where(eq(resumeExtractionJobs.id, expired.id));
+        const versions = await transaction.update(resumeVersions).set({
+          extractionStatus: retry ? 'queued' : 'failed',
+          extractionFailureCategory: retry ? null : 'processing_unavailable',
+          updatedAt: sql`clock_timestamp()`,
+        }).where(and(eq(resumeVersions.id, expired.versionId), eq(resumeVersions.extractionStatus, 'processing')))
+          .returning({ id: resumeVersions.id });
+        if (versions.length !== 1) throw new Error('Extraction version is not processing.');
+      }
+
       const [job] = await transaction
         .select({ id: resumeExtractionJobs.id })
         .from(resumeExtractionJobs)
@@ -40,6 +74,9 @@ export class ResumeExtractionJobRepository {
         .update(resumeExtractionJobs)
         .set({
           status: 'processing',
+          attempts: sql`${resumeExtractionJobs.attempts} + 1`,
+          nextAttemptAt: null,
+          failureCategory: null,
           lockedAt: sql`clock_timestamp()`,
           lockedBy: workerId,
           leaseToken,
@@ -97,15 +134,28 @@ export class ResumeExtractionJobRepository {
 
   async fail(jobId: string, versionId: string, leaseToken: string, failureCategory: ExtractionFailureCategory): Promise<boolean> {
     return this.database.transaction(async (transaction) => {
+      const [current] = await transaction.select({ attempts: resumeExtractionJobs.attempts })
+        .from(resumeExtractionJobs)
+        .where(and(
+          eq(resumeExtractionJobs.id, jobId),
+          eq(resumeExtractionJobs.versionId, versionId),
+          eq(resumeExtractionJobs.status, 'processing'),
+          eq(resumeExtractionJobs.leaseToken, leaseToken),
+          sql`${resumeExtractionJobs.leaseExpiresAt} > clock_timestamp()`,
+        )).for('update');
+      if (!current) return false;
+      const retry = isRetryableFailure(failureCategory) && current.attempts < MAX_AUTOMATIC_ATTEMPTS;
+
       const [failed] = await transaction
         .update(resumeExtractionJobs)
         .set({
-          status: 'failed',
+          status: retry ? 'queued' : 'failed',
           lockedAt: null,
           lockedBy: null,
           leaseToken: null,
           leaseExpiresAt: null,
-          failureCategory,
+          nextAttemptAt: retry ? sql`clock_timestamp() + make_interval(secs => power(2, ${current.attempts})::integer)` : null,
+          failureCategory: retry ? null : failureCategory,
           updatedAt: sql`clock_timestamp()`,
         })
         .where(
@@ -124,8 +174,8 @@ export class ResumeExtractionJobRepository {
       const updatedVersions = await transaction
         .update(resumeVersions)
         .set({
-          extractionStatus: 'failed',
-          extractionFailureCategory: failureCategory,
+          extractionStatus: retry ? 'queued' : 'failed',
+          extractionFailureCategory: retry ? null : failureCategory,
           updatedAt: sql`clock_timestamp()`,
         })
         .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.extractionStatus, 'processing')))
@@ -154,6 +204,7 @@ export class ResumeExtractionJobRepository {
           lockedBy: null,
           leaseToken: null,
           leaseExpiresAt: null,
+          nextAttemptAt: null,
           failureCategory: null,
           updatedAt: sql`clock_timestamp()`,
         })

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { retrySchedule } from './job.js';
-import { runOnce } from './index.js';
+import { main, runOnce, WORKER_CONCURRENCY } from './index.js';
 
 describe('retrySchedule', () => {
   it('only schedules transient failures', () => {
@@ -34,7 +34,7 @@ describe('runOnce', () => {
     expect(repository.complete).toHaveBeenCalledWith('job-1', 'version-1', 'lease-1', 'Extracted text');
   });
 
-  it('does not complete when processing is unavailable', async () => {
+  it('schedules unavailable processing as a retryable failure', async () => {
     const job = { id: 'job-1', versionId: 'version-1', leaseToken: 'lease-1' };
     const repository = { claimNext: vi.fn().mockResolvedValue(job), complete: vi.fn(), fail: vi.fn() };
 
@@ -43,7 +43,7 @@ describe('runOnce', () => {
     }, repository as never)).resolves.toBe(true);
 
     expect(repository.complete).not.toHaveBeenCalled();
-    expect(repository.fail).not.toHaveBeenCalled();
+    expect(repository.fail).toHaveBeenCalledWith('job-1', 'version-1', 'lease-1', 'processing_unavailable');
   });
 
   it('persists a terminal processor failure with its lease token', async () => {
@@ -68,5 +68,58 @@ describe('runOnce', () => {
 
     expect(repository.fail).toHaveBeenCalledWith('job-1', 'version-1', 'lease-1', 'transient_parser_failure');
     expect(repository.complete).not.toHaveBeenCalled();
+  });
+
+  it('renews a long-running lease and does not publish after ownership is lost', async () => {
+    const job = { id: 'job-1', versionId: 'version-1', leaseToken: 'lease-1' };
+    let finish!: (result: { status: 'completed'; text: string }) => void;
+    let renewed!: () => void;
+    const renewedOnce = new Promise<void>((resolve) => { renewed = resolve; });
+    const repository = {
+      claimNext: vi.fn().mockResolvedValue(job),
+      renewLease: vi.fn().mockImplementation(() => { renewed(); return null; }),
+      complete: vi.fn(),
+      fail: vi.fn(),
+    };
+    const running = runOnce('worker-1', () => new Promise((resolve) => { finish = resolve; }), repository as never, 1);
+    await renewedOnce;
+    finish({ status: 'completed', text: 'Private document' });
+    await expect(running).resolves.toBe(true);
+    expect(repository.renewLease).toHaveBeenCalledWith(job.id, job.leaseToken);
+    expect(repository.complete).not.toHaveBeenCalled();
+    expect(repository.fail).not.toHaveBeenCalled();
+  });
+
+  it('continues and publishes after a successful heartbeat', async () => {
+    const job = { id: 'job-1', versionId: 'version-1', leaseToken: 'lease-1' };
+    let finish!: (result: { status: 'completed'; text: string }) => void;
+    let renewed!: () => void;
+    const renewedOnce = new Promise<void>((resolve) => { renewed = resolve; });
+    const repository = {
+      claimNext: vi.fn().mockResolvedValue(job),
+      renewLease: vi.fn().mockImplementation(async () => { renewed(); return new Date(); }),
+      complete: vi.fn().mockResolvedValue(true),
+      fail: vi.fn(),
+    };
+    const running = runOnce('worker-1', () => new Promise((resolve) => { finish = resolve; }), repository, 1);
+    await renewedOnce;
+    finish({ status: 'completed', text: 'Extracted' });
+    await expect(running).resolves.toBe(true);
+    expect(repository.complete).toHaveBeenCalledWith(job.id, job.versionId, job.leaseToken, 'Extracted');
+  });
+
+  it('keeps polling after an empty queue and stops cleanly on abort', async () => {
+    const shutdown = new AbortController();
+    let claims = 0;
+    const job = { id: 'job-1', versionId: 'version-1', leaseToken: 'lease-1' };
+    const repository = {
+      claimNext: vi.fn().mockImplementation(async () => ++claims === WORKER_CONCURRENCY + 1 ? job : null),
+      renewLease: vi.fn(),
+      complete: vi.fn().mockImplementation(async () => { shutdown.abort(); return true; }),
+      fail: vi.fn(),
+    };
+    await main(repository as never, async () => ({ status: 'completed', text: 'Extracted' }), shutdown.signal);
+    expect(repository.complete).toHaveBeenCalledWith(job.id, job.versionId, job.leaseToken, 'Extracted');
+    expect(claims).toBeGreaterThan(WORKER_CONCURRENCY);
   });
 });
