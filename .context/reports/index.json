@@ -1,0 +1,579 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-01T01:22:27.201Z",
+  "entries": [
+    {
+      "id": "2026-12-01T01-22-27-167Z-local-first-cli-bridge",
+      "category": "plan",
+      "title": "Local-first CLI Bridge",
+      "summary": "# Local-first CLI Bridge (mengikuti Career Ops) ## Keputusan CLI berjalan di mesin pengguna. Server tidak menjalankan CLI atau menyimpan key. Browser-local key tidak pernah masuk manifest/instruksi. Manifest memberi input bounded bagi perintah CLI resmi/pinned; hasil diimpor sebagai artifact review-only. ## Kontrak ma…",
+      "searchText": "plan Local-first CLI Bridge # Local-first CLI Bridge (mengikuti Career Ops) ## Keputusan CLI berjalan di mesin pengguna. Server tidak menjalankan CLI atau menyimpan key. Browser-local key tidak pernah masuk manifest/instruksi. Manifest memberi input bounded bagi perintah CLI resmi/pinned; hasil diimpor sebagai artifact review-only. ## Kontrak ma… /Users/anwarsandi/www/lokr/.context/local-first-cli-bridge-plan.md markdown approved false",
+      "createdAt": "2026-12-01T01:22:27.167Z",
+      "updatedAt": "2026-12-01T01:22:27.167Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/local-first-cli-bridge-plan.md",
+      "sourceLabel": "local-first-cli-bridge-plan.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/local-first-cli-bridge-plan.md",
+      "viewerLabel": "Local-first CLI Bridge",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-30T13-15-20-960Z-ai-cli-cv-enrichment",
+      "category": "plan",
+      "title": "AI CLI CV Enrichment",
+      "summary": "# CV Extraction with AI CLI ## Goal Provide a separate user-triggered AI enrichment job only after local CV extraction is `ready`. It uses minimum necessary bounded locally extracted text, never automatically runs at upload, never overwrites local source text, and never exposes credentials to web/browser processes. ##…",
+      "searchText": "plan AI CLI CV Enrichment # CV Extraction with AI CLI ## Goal Provide a separate user-triggered AI enrichment job only after local CV extraction is `ready`. It uses minimum necessary bounded locally extracted text, never automatically runs at upload, never overwrites local source text, and never exposes credentials to web/browser processes. ##… /Users/anwarsandi/www/lokr/.context/cv-ai-cli-extraction-plan.md markdown approved false",
+      "createdAt": "2026-11-30T13:15:20.960Z",
+      "updatedAt": "2026-11-30T13:15:20.960Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/cv-ai-cli-extraction-plan.md",
+      "sourceLabel": "cv-ai-cli-extraction-plan.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/cv-ai-cli-extraction-plan.md",
+      "viewerLabel": "AI CLI CV Enrichment",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-30T12-32-02-026Z-perubahan-cv-extractor-berbasis-ai-settings",
+      "category": "plan",
+      "title": "Perubahan: CV Extractor Berbasis AI Settings",
+      "summary": "# Perubahan Rencana: Ekstraksi CV dengan AI dari Settings ## Kontrak dan alur Tambahkan task provider-netral `resume_extract` dengan schema Zod versioned. Input terdiri dari teks inert/metadata yang bounded, bukan instruksi yang dipercaya dari CV; sistem prompt tetap menyatakan seluruh isi CV untrusted. Output schema…",
+      "searchText": "plan Perubahan: CV Extractor Berbasis AI Settings # Perubahan Rencana: Ekstraksi CV dengan AI dari Settings ## Kontrak dan alur Tambahkan task provider-netral `resume_extract` dengan schema Zod versioned. Input terdiri dari teks inert/metadata yang bounded, bukan instruksi yang dipercaya dari CV; sistem prompt tetap menyatakan seluruh isi CV untrusted. Output schema… /Users/anwarsandi/www/lokr/.context/direct-ai-cv-parser-change.md markdown approved false",
+      "createdAt": "2026-11-30T12:32:02.026Z",
+      "updatedAt": "2026-11-30T12:32:02.026Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/direct-ai-cv-parser-change.md",
+      "sourceLabel": "direct-ai-cv-parser-change.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/direct-ai-cv-parser-change.md",
+      "viewerLabel": "Perubahan: CV Extractor Berbasis AI Settings",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-30T01-40-11-575Z-spesifikasi-teknis-tahap-1-revisi",
+      "category": "plan",
+      "title": "Spesifikasi Teknis Tahap 1 (Revisi)",
+      "summary": "# CV Local Extraction — Stage 1 Technical Specification ## Scope Stage 1 extracts PDF/DOCX text locally after upload. It does not add AI provider settings, external network calls, Codex, BYOK, or AI task execution. ## Upload and Idempotency The authenticated web route requires `Idempotency-Key` before reading the body…",
+      "searchText": "plan Spesifikasi Teknis Tahap 1 (Revisi) # CV Local Extraction — Stage 1 Technical Specification ## Scope Stage 1 extracts PDF/DOCX text locally after upload. It does not add AI provider settings, external network calls, Codex, BYOK, or AI task execution. ## Upload and Idempotency The authenticated web route requires `Idempotency-Key` before reading the body… /Users/anwarsandi/www/lokr/docs/specs/CV_LOCAL_EXTRACTION_STAGE1.md markdown approved false",
+      "createdAt": "2026-11-30T01:40:11.575Z",
+      "updatedAt": "2026-11-30T01:40:11.575Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/docs/specs/CV_LOCAL_EXTRACTION_STAGE1.md",
+      "sourceLabel": "CV_LOCAL_EXTRACTION_STAGE1.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/docs/specs/CV_LOCAL_EXTRACTION_STAGE1.md",
+      "viewerLabel": "Spesifikasi Teknis Tahap 1 (Revisi)",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-30T01-38-42-564Z-spesifikasi-teknis-tahap-1",
+      "category": "plan",
+      "title": "Spesifikasi Teknis Tahap 1",
+      "summary": "# CV Local Extraction — Stage 1 Technical Specification ## Scope Stage 1 extracts PDF/DOCX text locally after upload. It does not add AI provider settings, external network calls, Codex, BYOK, or AI task execution. ## Upload and Idempotency The authenticated web route requires `Idempotency-Key` before reading the body…",
+      "searchText": "plan Spesifikasi Teknis Tahap 1 # CV Local Extraction — Stage 1 Technical Specification ## Scope Stage 1 extracts PDF/DOCX text locally after upload. It does not add AI provider settings, external network calls, Codex, BYOK, or AI task execution. ## Upload and Idempotency The authenticated web route requires `Idempotency-Key` before reading the body… /Users/anwarsandi/www/lokr/docs/specs/CV_LOCAL_EXTRACTION_STAGE1.md markdown approved false",
+      "createdAt": "2026-11-30T01:38:42.564Z",
+      "updatedAt": "2026-11-30T01:38:42.564Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/docs/specs/CV_LOCAL_EXTRACTION_STAGE1.md",
+      "sourceLabel": "CV_LOCAL_EXTRACTION_STAGE1.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/docs/specs/CV_LOCAL_EXTRACTION_STAGE1.md",
+      "viewerLabel": "Spesifikasi Teknis Tahap 1",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-30T00-41-30-285Z-rencana-integrasi-cv-extractor",
+      "category": "plan",
+      "title": "Rencana Integrasi CV Extractor",
+      "summary": "# Integrasi CV Extractor saat Upload ## Temuan - Endpoint `POST /api/v1/resumes/{resumeId}/versions` menyimpan berkas lalu membuat `resume_versions` dan `resume_extraction_jobs` berstatus `queued`, tetapi tidak pernah mengeksekusi ekstraksi. - UI upload menampilkan pesan bahwa pemrosesan belum aktif. - Halaman Setting…",
+      "searchText": "plan Rencana Integrasi CV Extractor # Integrasi CV Extractor saat Upload ## Temuan - Endpoint `POST /api/v1/resumes/{resumeId}/versions` menyimpan berkas lalu membuat `resume_versions` dan `resume_extraction_jobs` berstatus `queued`, tetapi tidak pernah mengeksekusi ekstraksi. - UI upload menampilkan pesan bahwa pemrosesan belum aktif. - Halaman Setting… /Users/anwarsandi/www/lokr/.context/cv-extractor-integration-plan.md markdown approved false",
+      "createdAt": "2026-11-30T00:41:30.285Z",
+      "updatedAt": "2026-11-30T00:41:30.285Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/cv-extractor-integration-plan.md",
+      "sourceLabel": "cv-extractor-integration-plan.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/cv-extractor-integration-plan.md",
+      "viewerLabel": "Rencana Integrasi CV Extractor",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-30T00-03-45-545Z-cli-provider-selector",
+      "category": "spec",
+      "title": "CLI provider selector",
+      "summary": "2 document(s) reviewed",
+      "searchText": "spec CLI provider selector 2 document(s) reviewed /Users/anwarsandi/www/lokr/context-os/specs/2026-11-30-cli-provider-selector review approved false 0 2",
+      "createdAt": "2026-11-30T00:03:45.545Z",
+      "updatedAt": "2026-11-30T00:03:45.545Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-30-cli-provider-selector",
+      "sourceLabel": "2026-11-30-cli-provider-selector",
+      "viewerPath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-30-cli-provider-selector",
+      "viewerLabel": "CLI provider selector",
+      "tags": [
+        "spec",
+        "review"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false,
+        "commentCount": 0,
+        "editedDocCount": 0,
+        "documentCount": 2
+      }
+    },
+    {
+      "id": "2026-11-30T00-01-43-913Z-requirements-cli-provider-selector",
+      "category": "questions",
+      "title": "Requirements — CLI provider selector",
+      "summary": "1I'm assuming the selector should be visible now, while **Codex** is the only selectable/available provider; is that correct? → yes 2 → Default: Show Codex as selected and other providers only after their secure adapters are implemented. 3I'm assuming users may choose a provider from a controlled allowlist, not enter…",
+      "searchText": "questions Requirements — CLI provider selector 1I'm assuming the selector should be visible now, while **Codex** is the only selectable/available provider; is that correct? → yes 2 → Default: Show Codex as selected and other providers only after their secure adapters are implemented. 3I'm assuming users may choose a provider from a controlled allowlist, not enter… /Users/anwarsandi/www/lokr/context-os/specs/2026-11-30-cli-provider-selector/planning/questions.md markdown approved false",
+      "createdAt": "2026-11-30T00:01:43.913Z",
+      "updatedAt": "2026-11-30T00:01:43.913Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-30-cli-provider-selector/planning/questions.md",
+      "sourceLabel": "questions.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-30-cli-provider-selector/planning/questions.md",
+      "viewerLabel": "Requirements — CLI provider selector",
+      "tags": [
+        "questions",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-28T07-31-46-762Z-codex-cli-local-runner",
+      "category": "spec",
+      "title": "Codex CLI local runner",
+      "summary": "2 document(s) reviewed",
+      "searchText": "spec Codex CLI local runner 2 document(s) reviewed /Users/anwarsandi/www/lokr/context-os/specs/2026-11-28-codex-cli-local-runner review approved false 0 2",
+      "createdAt": "2026-11-28T07:31:46.762Z",
+      "updatedAt": "2026-11-28T07:31:46.762Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-28-codex-cli-local-runner",
+      "sourceLabel": "2026-11-28-codex-cli-local-runner",
+      "viewerPath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-28-codex-cli-local-runner",
+      "viewerLabel": "Codex CLI local runner",
+      "tags": [
+        "spec",
+        "review"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false,
+        "commentCount": 0,
+        "editedDocCount": 0,
+        "documentCount": 2
+      }
+    },
+    {
+      "id": "2026-11-28T07-18-36-864Z-requirements-codex-cli-local-runner",
+      "category": "questions",
+      "title": "Requirements — Codex CLI local runner",
+      "summary": "1I'm assuming this runner is only for the local Lokr owner and must reject requests from other users or remote hosts; is that correct? → yes 2 → Default: Bind Next.js to loopback and use the existing local-owner boundary. 3I'm assuming the first increment should expose CLI availability/authentication status and a **si…",
+      "searchText": "questions Requirements — Codex CLI local runner 1I'm assuming this runner is only for the local Lokr owner and must reject requests from other users or remote hosts; is that correct? → yes 2 → Default: Bind Next.js to loopback and use the existing local-owner boundary. 3I'm assuming the first increment should expose CLI availability/authentication status and a **si… /Users/anwarsandi/www/lokr/context-os/specs/2026-11-28-codex-cli-local-runner/planning/questions.md markdown approved false",
+      "createdAt": "2026-11-28T07:18:36.864Z",
+      "updatedAt": "2026-11-28T07:18:36.864Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-28-codex-cli-local-runner/planning/questions.md",
+      "sourceLabel": "questions.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/context-os/specs/2026-11-28-codex-cli-local-runner/planning/questions.md",
+      "viewerLabel": "Requirements — Codex CLI local runner",
+      "tags": [
+        "questions",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-28T03-09-08-199Z-implementation-plan-private-cv-upload-storage",
+      "category": "plan",
+      "title": "Implementation Plan: Private CV Upload Storage",
+      "summary": "# Plan: Enable Durable Private CV Uploads — Filesystem Volume ## Context The existing upload path is complete except for durable bytes: `UploadForm` in `apps/web/src/components/workspace.tsx` validates and submits PDF/DOCX files; `apps/web/src/lib/resumes/client.ts` posts multipart data; `apps/web/src/app/api/v1/resum…",
+      "searchText": "plan Implementation Plan: Private CV Upload Storage # Plan: Enable Durable Private CV Uploads — Filesystem Volume ## Context The existing upload path is complete except for durable bytes: `UploadForm` in `apps/web/src/components/workspace.tsx` validates and submits PDF/DOCX files; `apps/web/src/lib/resumes/client.ts` posts multipart data; `apps/web/src/app/api/v1/resum… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-28T03:09:08.199Z",
+      "updatedAt": "2026-11-28T03:09:08.199Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Implementation Plan: Private CV Upload Storage",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-28T03-06-41-964Z-cv-upload-confirm-scope",
+      "category": "questions",
+      "title": "CV Upload: Confirm Scope",
+      "summary": "1Should CV files truly be publicly web-accessible under `public/resumes`? → No — use a private `storage/resumes` directory outside `public`, because CVs contain personal information. 2By “yes”, do you want document-text extraction included in this task? → Default: No — upload and queue the file now; add the extraction…",
+      "searchText": "questions CV Upload: Confirm Scope 1Should CV files truly be publicly web-accessible under `public/resumes`? → No — use a private `storage/resumes` directory outside `public`, because CVs contain personal information. 2By “yes”, do you want document-text extraction included in this task? → Default: No — upload and queue the file now; add the extraction… /Users/anwarsandi/www/lokr/.context/cv-upload-questions.md markdown approved false",
+      "createdAt": "2026-11-28T03:06:41.964Z",
+      "updatedAt": "2026-11-28T03:06:41.964Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/cv-upload-questions.md",
+      "sourceLabel": "cv-upload-questions.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/cv-upload-questions.md",
+      "viewerLabel": "CV Upload: Confirm Scope",
+      "tags": [
+        "questions",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-28T03-04-28-951Z-cv-upload-clarifying-questions",
+      "category": "questions",
+      "title": "CV Upload: Clarifying Questions",
+      "summary": "1Where should uploaded CV files be stored for this local implementation? STORAGE_PATH`, outside the public web directory._ → public/resumes 2Should the implementation include document-text extraction now, or only durable upload + queued status? → yes",
+      "searchText": "questions CV Upload: Clarifying Questions 1Where should uploaded CV files be stored for this local implementation? STORAGE_PATH`, outside the public web directory._ → public/resumes 2Should the implementation include document-text extraction now, or only durable upload + queued status? → yes /Users/anwarsandi/www/lokr/.context/cv-upload-questions.md markdown approved false",
+      "createdAt": "2026-11-28T03:04:28.951Z",
+      "updatedAt": "2026-11-28T03:04:28.951Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/cv-upload-questions.md",
+      "sourceLabel": "cv-upload-questions.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/cv-upload-questions.md",
+      "viewerLabel": "CV Upload: Clarifying Questions",
+      "tags": [
+        "questions",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-28T02-52-36-393Z-revised-plan-diagnose-remaining-resumes-api-500",
+      "category": "plan",
+      "title": "Revised Plan: Diagnose Remaining Resumes API 500",
+      "summary": "# Fix `/api/v1/resumes` HTTP 500 — revised ## What was verified - Docker PostgreSQL is healthy on `127.0.0.1:5432`; it has the resume tables and migration `001_resume_backend`. - The local `.env` pointed at inactive port `5433`; it was corrected to `5432`, and the dev server was restarted. - Direct PostgreSQL and Driz…",
+      "searchText": "plan Revised Plan: Diagnose Remaining Resumes API 500 # Fix `/api/v1/resumes` HTTP 500 — revised ## What was verified - Docker PostgreSQL is healthy on `127.0.0.1:5432`; it has the resume tables and migration `001_resume_backend`. - The local `.env` pointed at inactive port `5433`; it was corrected to `5432`, and the dev server was restarted. - Direct PostgreSQL and Driz… /Users/anwarsandi/www/lokr/.context/resumes-api-fix-plan.md markdown approved false",
+      "createdAt": "2026-11-28T02:52:36.393Z",
+      "updatedAt": "2026-11-28T02:52:36.393Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/resumes-api-fix-plan.md",
+      "sourceLabel": "resumes-api-fix-plan.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/resumes-api-fix-plan.md",
+      "viewerLabel": "Revised Plan: Diagnose Remaining Resumes API 500",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-28T02-49-11-044Z-plan-fix-resumes-api",
+      "category": "plan",
+      "title": "Plan: Fix Resumes API",
+      "summary": "# Fix `/api/v1/resumes` HTTP 500 ## Root cause The local development server at `http://127.0.0.1:3000` reads `DATABASE_URL` from `.env`, which targets PostgreSQL at `127.0.0.1:5433`. No process is listening on port `5433`. The restarted Docker PostgreSQL service is healthy on `127.0.0.1:5432`, and its `lokr` database…",
+      "searchText": "plan Plan: Fix Resumes API # Fix `/api/v1/resumes` HTTP 500 ## Root cause The local development server at `http://127.0.0.1:3000` reads `DATABASE_URL` from `.env`, which targets PostgreSQL at `127.0.0.1:5433`. No process is listening on port `5433`. The restarted Docker PostgreSQL service is healthy on `127.0.0.1:5432`, and its `lokr` database… /Users/anwarsandi/www/lokr/.context/resumes-api-fix-plan.md markdown approved false",
+      "createdAt": "2026-11-28T02:49:11.044Z",
+      "updatedAt": "2026-11-28T02:49:11.044Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/resumes-api-fix-plan.md",
+      "sourceLabel": "resumes-api-fix-plan.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/resumes-api-fix-plan.md",
+      "viewerLabel": "Plan: Fix Resumes API",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-28T02-09-19-382Z-rencana-migrasi-tailwind-shadcn-ui",
+      "category": "plan",
+      "title": "Rencana Migrasi Tailwind + shadcn/ui",
+      "summary": "# Plan: Complete Tailwind CSS + shadcn/ui Migration ## Context The web app still combines shadcn/Tailwind primitives with legacy `kit.css`, `globals.css`, and custom workspace helpers. The migration replaces all legacy UI incrementally while preserving state, native form semantics, accessibility, responsive behavior,…",
+      "searchText": "plan Rencana Migrasi Tailwind + shadcn/ui # Plan: Complete Tailwind CSS + shadcn/ui Migration ## Context The web app still combines shadcn/Tailwind primitives with legacy `kit.css`, `globals.css`, and custom workspace helpers. The migration replaces all legacy UI incrementally while preserving state, native form semantics, accessibility, responsive behavior,… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-28T02:09:19.382Z",
+      "updatedAt": "2026-11-28T02:09:19.382Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana Migrasi Tailwind + shadcn/ui",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-26T06-43-35-629Z-primary-button-color-fix",
+      "category": "plan",
+      "title": "Primary Button Color Fix",
+      "summary": "# Plan: Correct Button Foreground Cascade ## Context The primary label/icon is black on a dark button because the unlayered control reset in `apps/web/src/styles/kit.css` overrides Tailwind’s layered utilities. The fix is to move the reset into Tailwind’s base layer, allowing the existing `Button` utility classes to w…",
+      "searchText": "plan Primary Button Color Fix # Plan: Correct Button Foreground Cascade ## Context The primary label/icon is black on a dark button because the unlayered control reset in `apps/web/src/styles/kit.css` overrides Tailwind’s layered utilities. The fix is to move the reset into Tailwind’s base layer, allowing the existing `Button` utility classes to w… /Users/anwarsandi/www/lokr/.context/primary-button-text-color-plan.md markdown approved false",
+      "createdAt": "2026-11-26T06:43:35.629Z",
+      "updatedAt": "2026-11-26T06:43:35.629Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/primary-button-text-color-plan.md",
+      "sourceLabel": "primary-button-text-color-plan.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/primary-button-text-color-plan.md",
+      "viewerLabel": "Primary Button Color Fix",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-26T06-23-40-055Z-rencana-migrasi-lengkap-tailwind-shadcn-ui",
+      "category": "plan",
+      "title": "Rencana Migrasi Lengkap Tailwind + shadcn/ui",
+      "summary": "# Plan: Migrate Remaining Workspace UI to Tailwind CSS and shadcn/ui ## Context `apps/web` uses Next.js 16 / React 19, Tailwind v4, and existing shadcn-derived `Button` / `Card`. Remaining UI is concentrated in `src/components/workspace.tsx` (266 lines) and legacy `globals.css` / MIT-attributed `styles/kit.css`. The m…",
+      "searchText": "plan Rencana Migrasi Lengkap Tailwind + shadcn/ui # Plan: Migrate Remaining Workspace UI to Tailwind CSS and shadcn/ui ## Context `apps/web` uses Next.js 16 / React 19, Tailwind v4, and existing shadcn-derived `Button` / `Card`. Remaining UI is concentrated in `src/components/workspace.tsx` (266 lines) and legacy `globals.css` / MIT-attributed `styles/kit.css`. The m… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-26T06:23:40.055Z",
+      "updatedAt": "2026-11-26T06:23:40.055Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana Migrasi Lengkap Tailwind + shadcn/ui",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-26T05-53-38-002Z-rencana-modernisasi-frontend",
+      "category": "plan",
+      "title": "Rencana Modernisasi Frontend",
+      "summary": "# Frontend Modernization Plan ## Current state - Next.js 16 + React 19 app in `apps/web`. - Tailwind CSS v4 and `@tailwindcss/postcss` are already installed, but the UI is currently rendered mainly by one large client component: `apps/web/src/components/workspace.tsx`. - Styling is mostly bespoke global CSS in `src/ap…",
+      "searchText": "plan Rencana Modernisasi Frontend # Frontend Modernization Plan ## Current state - Next.js 16 + React 19 app in `apps/web`. - Tailwind CSS v4 and `@tailwindcss/postcss` are already installed, but the UI is currently rendered mainly by one large client component: `apps/web/src/components/workspace.tsx`. - Styling is mostly bespoke global CSS in `src/ap… /Users/anwarsandi/www/lokr/.context/frontend-tailwind-shadcn-plan.md markdown approved false",
+      "createdAt": "2026-11-26T05:53:38.002Z",
+      "updatedAt": "2026-11-26T05:53:38.002Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/frontend-tailwind-shadcn-plan.md",
+      "sourceLabel": "frontend-tailwind-shadcn-plan.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/frontend-tailwind-shadcn-plan.md",
+      "viewerLabel": "Rencana Modernisasi Frontend",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T08-52-55-229Z-rencana-pemulihan-migration-ledger",
+      "category": "plan",
+      "title": "Rencana pemulihan migration ledger",
+      "summary": "# Plan: Backfill Resume Migration Ledger Safely ## Context The database already contains the `resumes` schema, but `_lokr_migrations` lacks `001_resume_backend`. The migration runner therefore treats the schema as new and attempts to create `resumes` again, producing PostgreSQL error `42P07`. The fix must preserve exi…",
+      "searchText": "plan Rencana pemulihan migration ledger # Plan: Backfill Resume Migration Ledger Safely ## Context The database already contains the `resumes` schema, but `_lokr_migrations` lacks `001_resume_backend`. The migration runner therefore treats the schema as new and attempts to create `resumes` again, producing PostgreSQL error `42P07`. The fix must preserve exi… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T08:52:55.229Z",
+      "updatedAt": "2026-11-18T08:52:55.229Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana pemulihan migration ledger",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T08-46-16-419Z-rencana-publikasi-postgresql-ke-host",
+      "category": "plan",
+      "title": "Rencana publikasi PostgreSQL ke host",
+      "summary": "# Plan: Publish PostgreSQL to Host Loopback ## Context The Compose `db` service is healthy but exposes only container-network port `5432/tcp`, so host development using `DATABASE_URL` at `127.0.0.1:5432` receives `ECONNREFUSED`. Add a loopback-only port mapping so the database remains inaccessible from external networ…",
+      "searchText": "plan Rencana publikasi PostgreSQL ke host # Plan: Publish PostgreSQL to Host Loopback ## Context The Compose `db` service is healthy but exposes only container-network port `5432/tcp`, so host development using `DATABASE_URL` at `127.0.0.1:5432` receives `ECONNREFUSED`. Add a loopback-only port mapping so the database remains inaccessible from external networ… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T08:46:16.419Z",
+      "updatedAt": "2026-11-18T08:46:16.419Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana publikasi PostgreSQL ke host",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T08-12-41-915Z-rencana-perbaikan-konfigurasi-database",
+      "category": "plan",
+      "title": "Rencana perbaikan konfigurasi database",
+      "summary": "# Plan: Load Root Environment for Database Migrations ## Context The root `.env` contains `DATABASE_URL`, but `packages/database` runs `tsx src/migrate.ts` from its own package directory. `tsx` does not automatically load the repository-root `.env`, so `process.env.DATABASE_URL` is absent and the fallback requires und…",
+      "searchText": "plan Rencana perbaikan konfigurasi database # Plan: Load Root Environment for Database Migrations ## Context The root `.env` contains `DATABASE_URL`, but `packages/database` runs `tsx src/migrate.ts` from its own package directory. `tsx` does not automatically load the repository-root `.env`, so `process.env.DATABASE_URL` is absent and the fallback requires und… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T08:12:41.915Z",
+      "updatedAt": "2026-11-18T08:12:41.915Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana perbaikan konfigurasi database",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T08-04-02-482Z-rencana-isolasi-verifikasi-migration",
+      "category": "plan",
+      "title": "Rencana isolasi verifikasi migration",
+      "summary": "# Plan: Isolate Migration Concurrency Verification ## Context The migration lock now uses PostgreSQL’s two-integer advisory-lock overload, but the constants, ownership, and test isolation need explicit enforcement. A normal test run must never perform integration migration work merely because a database URL happens to…",
+      "searchText": "plan Rencana isolasi verifikasi migration # Plan: Isolate Migration Concurrency Verification ## Context The migration lock now uses PostgreSQL’s two-integer advisory-lock overload, but the constants, ownership, and test isolation need explicit enforcement. A normal test run must never perform integration migration work merely because a database URL happens to… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T08:04:02.482Z",
+      "updatedAt": "2026-11-18T08:04:02.482Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana isolasi verifikasi migration",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T07-50-00-736Z-rencana-hardening-startup-migration",
+      "category": "plan",
+      "title": "Rencana hardening startup migration",
+      "summary": "# Plan: Harden Startup Migrations — Locking and Failure Verification ## Context The root `pnpm start` command chains `pnpm db:migrate && pnpm dev`, so shell short-circuiting prevents Next.js from starting after a failed migration. However, `applyMigrations` currently performs a check-then-apply sequence without coordi…",
+      "searchText": "plan Rencana hardening startup migration # Plan: Harden Startup Migrations — Locking and Failure Verification ## Context The root `pnpm start` command chains `pnpm db:migrate && pnpm dev`, so shell short-circuiting prevents Next.js from starting after a failed migration. However, `applyMigrations` currently performs a check-then-apply sequence without coordi… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T07:50:00.736Z",
+      "updatedAt": "2026-11-18T07:50:00.736Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana hardening startup migration",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T07-47-47-202Z-rencana-revisi-shortcut-startup",
+      "category": "plan",
+      "title": "Rencana revisi shortcut startup",
+      "summary": "# Plan: Simplify Local Application Startup — Safe Migration Shortcut ## Context The root package scripts provide `pnpm dev` for Next.js and `pnpm db:migrate` for database setup. The migration runner records `001_resume_backend` in `_lokr_migrations` and executes its schema change plus record insert in a transaction (`…",
+      "searchText": "plan Rencana revisi shortcut startup # Plan: Simplify Local Application Startup — Safe Migration Shortcut ## Context The root package scripts provide `pnpm dev` for Next.js and `pnpm db:migrate` for database setup. The migration runner records `001_resume_backend` in `_lokr_migrations` and executes its schema change plus record insert in a transaction (`… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T07:47:47.202Z",
+      "updatedAt": "2026-11-18T07:47:47.202Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana revisi shortcut startup",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T07-44-31-178Z-rencana-shortcut-startup-aplikasi",
+      "category": "plan",
+      "title": "Rencana shortcut startup aplikasi",
+      "summary": "# Plan: Simplify application startup commands ## Context The root `package.json` currently exposes `pnpm dev` for the Next.js app and a separate `pnpm db:migrate` command for the PostgreSQL-backed resume API. This is concise for UI-only development but requires users to remember a second command after setting `DATABAS…",
+      "searchText": "plan Rencana shortcut startup aplikasi # Plan: Simplify application startup commands ## Context The root `package.json` currently exposes `pnpm dev` for the Next.js app and a separate `pnpm db:migrate` command for the PostgreSQL-backed resume API. This is concise for UI-only development but requires users to remember a second command after setting `DATABAS… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T07:44:31.178Z",
+      "updatedAt": "2026-11-18T07:44:31.178Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana shortcut startup aplikasi",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    },
+    {
+      "id": "2026-11-18T07-20-01-190Z-rencana-integrasi-resume-fe-be",
+      "category": "plan",
+      "title": "Rencana integrasi resume FE–BE",
+      "summary": "# Resume FE–BE integration plan ## Findings - The resume backend already exposes owner-scoped v1 endpoints for listing/creating resumes, uploading versions, retrieving a version, updating content, reviewing, and exporting. - The frontend (`apps/web/src/components/workspace.tsx`) still runs entirely on `createSample()`…",
+      "searchText": "plan Rencana integrasi resume FE–BE # Resume FE–BE integration plan ## Findings - The resume backend already exposes owner-scoped v1 endpoints for listing/creating resumes, uploading versions, retrieving a version, updating content, reviewing, and exporting. - The frontend (`apps/web/src/components/workspace.tsx`) still runs entirely on `createSample()`… /Users/anwarsandi/www/lokr/.context/todo.md markdown approved false",
+      "createdAt": "2026-11-18T07:20:01.190Z",
+      "updatedAt": "2026-11-18T07:20:01.190Z",
+      "sourcePath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "sourceLabel": "todo.md",
+      "viewerPath": "/Users/anwarsandi/www/lokr/.context/todo.md",
+      "viewerLabel": "Rencana integrasi resume FE–BE",
+      "tags": [
+        "plan",
+        "markdown"
+      ],
+      "metadata": {
+        "action": "approved",
+        "modified": false
+      }
+    }
+  ]
+}
