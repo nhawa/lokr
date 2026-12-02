@@ -1,5 +1,5 @@
+import { authorizeApiRequest } from '../../../../lib/api-contract/authorization';
 import { CodexRunnerError, getCodexRunnerStatus, runReadOnlyCodexAction } from '../../../../lib/codex/runner';
-import { ownerFromRequest } from '../../../../lib/resumes/backend';
 
 export const runtime = 'nodejs';
 
@@ -8,26 +8,29 @@ function errorResponse(error: unknown): Response {
   return Response.json({ detail: 'Codex runner is unavailable.', code: 'unavailable' }, { status: 503 });
 }
 
-function localOnly(request: Request): Response | undefined {
-  const host = request.headers.get('host')?.replace(/:\d+$/, '').toLowerCase();
+function localOnly(): Response | undefined {
+  let host: string;
+  try { host = new URL(process.env.APP_BASE_URL ?? '').hostname.toLowerCase(); } catch { return new Response(null, { status: 404 }); }
   if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') return undefined;
   return new Response(null, { status: 404 });
 }
 
 export async function GET(request: Request): Promise<Response> {
-  const denied = localOnly(request);
+  const owner = await authorizeApiRequest(request);
+  if (owner instanceof Response) return owner;
+  const denied = localOnly();
   if (denied) return denied;
   try {
-    ownerFromRequest(request);
-    return Response.json(await getCodexRunnerStatus());
+      return Response.json(await getCodexRunnerStatus());
   } catch (error) { return errorResponse(error); }
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const denied = localOnly(request);
+  const owner = await authorizeApiRequest(request);
+  if (owner instanceof Response) return owner;
+  const denied = localOnly();
   if (denied) return denied;
   try {
-    ownerFromRequest(request);
-    return Response.json(await runReadOnlyCodexAction());
+      return Response.json(await runReadOnlyCodexAction());
   } catch (error) { return errorResponse(error); }
 }

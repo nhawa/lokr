@@ -2,6 +2,10 @@
 
 All owner routes require authorization. Cookie-authenticated mutations require CSRF protection. `/api/v1` is the versioned public API namespace. Schemas in `apps/web/src/lib/api-contract` define transport validation only; they do not implement authorization, persistence, extraction, rate limiting, or storage.
 
+## Owner authentication
+
+`GET /api/auth/status` returns setup and session state. `POST /api/auth/setup` and `POST /api/auth/login` accept `{ "password": "..." }`; successful requests set an HttpOnly session cookie. `POST /api/auth/logout` revokes the session. Mutations require an `Origin` matching `APP_BASE_URL`; a client-supplied owner header is never authentication.
+
 ## Problem details
 
 Errors use `application/problem+json` and RFC 9457-style fields:
@@ -52,4 +56,4 @@ Lifecycle enums are extraction: `queued`, `processing`, `ready`, `failed`; revie
 
 Uploads support PDF and DOCX and have an initial 10 MiB declared-byte limit. The original file is write-only. The server must enforce authenticated ownership, CSRF protection for cookie sessions, normalized filenames, MIME and file-signature verification, byte and decompression limits, opaque storage keys outside public assets, parser isolation, and no macro execution. Browser-provided MIME and filenames are insufficient.
 
-`POST /api/resume-pdf` is a temporary, non-versioned browser-demo rendering endpoint. It accepts unpersisted Markdown and a display filename and uses `export_request_invalid` or `export_unavailable` problems. It does not verify authentication, ownership, or persisted review state and must not be used as a production export authorization boundary. A future secure export endpoint must accept a persisted resume version or draft ID, authenticate the owner, resolve review state, source content, and eligibility server-side, and never treat client-provided content or approval flags as proof.
+`POST /api/resume-pdf` is a temporary, non-versioned browser-demo rendering endpoint. It requires a session but accepts unpersisted Markdown and does not verify persisted review state; it must not be used as a production export authorization boundary. A secure export must resolve review state, source content, and eligibility server-side, and never treat client-provided content or approval flags as proof.

@@ -1,3 +1,4 @@
+import { authorizeApiRequest } from '../../../lib/api-contract/authorization';
 import { chromium } from '@playwright/test';
 import { z } from 'zod';
 
@@ -31,6 +32,8 @@ function requestId(): string {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const owner = await authorizeApiRequest(request);
+  if (owner instanceof Response) return owner;
   const id = requestId();
   let body: unknown;
 

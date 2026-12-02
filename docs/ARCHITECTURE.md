@@ -26,7 +26,7 @@ flowchart TB
 ```
 
 ## Stack and repository boundaries
-- `apps/web`: Next.js App Router, React, Tailwind CSS, thin route handlers/server actions and UI. Owner headers are not authentication.
+- `apps/web`: Next.js App Router, React, Tailwind CSS, thin route handlers/server actions and UI. Owner identity comes from an authenticated session, not a client-supplied owner header.
 - `packages/core`: domain entities, pure business logic, application use cases; no dependency on Next.js.
 - `packages/database`: Drizzle schema, Postgres connection, migrations, repositories.
 - `packages/ai`: typed gateway tasks, adapters, response validation, security constraints.
@@ -49,7 +49,7 @@ Use Node.js server runtime for filesystem, CLI IPC and database connectivity, ne
 - `dashboard`: queries and charts based on local data.
 
 ## Runtime and trust boundaries
-1. Browser -> server: authentication and authorization are required but not implemented; the owner header is not authentication. Do not expose the app to untrusted users.
+1. Browser -> server: single-owner authenticated sessions and same-origin protection guard application APIs. First setup must be accessible only to the trusted owner.
 2. Server -> external API: only on user-triggered invocation; announce disclosure and provider.
 3. Server -> CLI Runner: local authenticated IPC; send minimum necessary sanitized prompt and files; runner returns only bounded, parsed result.
 4. Runner -> provider CLI: use official installed tooling/auth; no token harvesting. Treat CLI subscription support as provider/tool specific and subject to TOS/technical validation.
@@ -62,7 +62,7 @@ Use Node.js server runtime for filesystem, CLI IPC and database connectivity, ne
 - Run the app and resume extraction worker as separate services with persistent database and private file volumes; add a separate AI Runner only if CLI integration is enabled.
 - Never mount `/var/run/docker.sock` into app/runner.
 - The Compose stack binds the web app to loopback. Apply migrations explicitly with the one-shot `migrate` service before starting or upgrading the app and worker.
-- Resume parsing currently runs without a dedicated sandbox. The separate worker is not parser isolation; authentication and parser isolation remain necessary before exposure to untrusted users or documents.
+- Resume parsing currently runs without a dedicated sandbox. The separate worker is not parser isolation; parser isolation and resource limits remain necessary before accepting untrusted documents.
 
 ## Compatibility principle
 All AI features call `runTask(task, context, connection)` and never call `codex`, `claude` or a specific provider directly. See `docs/specs/AI_INTEGRATION.md`.

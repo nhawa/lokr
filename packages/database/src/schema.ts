@@ -10,6 +10,28 @@ import {
   unique,
 } from 'drizzle-orm/pg-core';
 
+export const authOwner = pgTable('auth_owner', {
+  singleton: integer('singleton').primaryKey().default(1),
+  ownerId: text('owner_id').notNull().unique(),
+  passwordSalt: text('password_salt').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check('auth_owner_singleton_check', sql`${table.singleton} = 1`),
+  check('auth_owner_failed_attempts_check', sql`${table.failedAttempts} >= 0`),
+]);
+
+export const authSessions = pgTable('auth_sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  ownerId: text('owner_id').notNull().references(() => authOwner.ownerId, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('auth_sessions_expires_at_idx').on(table.expiresAt),
+]);
+
 export const resumes = pgTable(
   'resumes',
   {

@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
+});
+
 test('edited CV requires saving and a new review', async ({ page }) => {
   await page.goto('/#/cv/CV01');
   await page.getByLabel('CV source (Markdown)').fill('# Candidate\n\n## Summary\nUpdated text');

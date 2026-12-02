@@ -32,7 +32,7 @@ describe('CV enrichment browser client', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/cv-enrichment-jobs');
     expect(init.method).toBe('POST');
     expect(init.body).toBe(JSON.stringify(input));
-    expect(new Headers(init.headers).get('x-lokr-owner-id')).toMatch(/^owner_[a-f0-9]{32}$/);
+    expect(new Headers(init.headers).get('x-lokr-owner-id')).toBeNull();
   });
 
   it('cancels an enrichment job using the owner-scoped API', async () => {

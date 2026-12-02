@@ -7,6 +7,15 @@ vi.mock('../../../../../lib/cv-enrichment/manifest', () => ({
   issueLocalImportManifest: (owner: unknown, input: unknown) => issueManifest(owner, input),
 }));
 
+
+vi.mock('../../../../../lib/auth/server', () => ({
+  authenticateRequest: async (request: Request) => {
+    const ownerId = request.headers.get('cookie')?.match(/(?:^|; )test_session=([^;]+)/)?.[1];
+    return ownerId && ownerId !== 'invalid' ? { ownerId } : null;
+  },
+  isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
+}));
+
 import { POST } from './route';
 
 const body = {
@@ -18,7 +27,7 @@ const body = {
 function request(value: unknown, ownerId = 'owner_12345678'): Request {
   return new Request('http://localhost/api/v1/cv-enrichment-jobs/local-import-manifest', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-lokr-owner-id': ownerId },
+    headers: { 'content-type': 'application/json', cookie: `test_session=${ownerId}`, origin: 'http://localhost', 'x-lokr-owner-id': 'owner_spoofed' },
     body: JSON.stringify(value),
   });
 }
@@ -52,7 +61,7 @@ describe('POST /api/v1/cv-enrichment-jobs/local-import-manifest', () => {
   it('requires a valid owner context', async () => {
     const response = await POST(request(body, 'invalid'));
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(401);
     expect(issueManifest).not.toHaveBeenCalled();
   });
 });

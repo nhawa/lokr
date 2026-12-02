@@ -33,7 +33,7 @@ describe('AI connection browser client', () => {
 
     const init = fetchMock.mock.calls[0][1] as RequestInit;
     expect(init.method).toBe('PUT');
-    expect(new Headers(init.headers).get('x-lokr-owner-id')).toMatch(/^owner_[a-f0-9]{32}$/);
+    expect(new Headers(init.headers).get('x-lokr-owner-id')).toBeNull();
     expect(init.body).toBe(JSON.stringify({ provider: 'openai', model: 'gpt-4.1-mini' }));
     expect(init.body).not.toContain('sk-test-secret');
     expect(getStoredOpenAIKey()).toBe('sk-test-secret');

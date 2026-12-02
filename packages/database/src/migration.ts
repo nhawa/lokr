@@ -43,6 +43,10 @@ const migrations: readonly Migration[] = [
     id: '008_cv_enrichment_artifact_review',
     path: fileURLToPath(new URL('../migrations/008_cv_enrichment_artifact_review.sql', import.meta.url)),
   },
+  {
+    id: '009_single_owner_auth',
+    path: fileURLToPath(new URL('../migrations/009_single_owner_auth.sql', import.meta.url)),
+  },
 ];
 
 // Reserved signed int32 pair for Lokr's database-migration transaction advisory lock.

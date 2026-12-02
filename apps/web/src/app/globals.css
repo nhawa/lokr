@@ -63,6 +63,17 @@ small { font-size: var(--fs-small); line-height: 18px; }
 .num { font-variant-numeric: tabular-nums; }
 .muted, .meta { color: var(--muted); font-size: var(--fs-small); }
 
+.auth-page { min-height: 100svh; display: grid; place-items: center; padding: 24px; background: var(--ground); color: var(--text); }
+.auth-card { width: min(100%, 420px); display: grid; gap: 20px; }
+.auth-card p { color: var(--muted); line-height: 22px; }
+.auth-card .form-field { margin-bottom: 0; }
+.auth-card form { display: grid; gap: 16px; }
+.auth-card .form-error { color: var(--negative); }
+.auth-card .action { justify-self: start; }
+.auth-signout { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: grid; justify-items: end; gap: 4px; }
+.auth-signout .action > span { background: var(--surface); border-color: var(--control); box-shadow: 0 2px 8px #0001; }
+.auth-signout-error { max-width: 280px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--negative); }
+
 .lokr-app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100svh; background: var(--ground); }
 .lokr-sidebar { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; padding: var(--pad) 12px; border-right: 1px solid var(--border); background: var(--ground); }
 .brand-name { display: inline-flex; align-items: center; gap: 10px; min-width: 44px; min-height: 44px; color: var(--text); font-size: var(--fs-title); font-weight: 500; letter-spacing: -.04em; }

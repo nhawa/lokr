@@ -8,6 +8,10 @@ import { applyMigrations } from '@lokr/database/migration';
 import { eq } from 'drizzle-orm';
 
 vi.mock('server-only', () => ({}));
+vi.mock('../auth/server', () => ({
+  authenticateRequest: async (request: Request) => ({ ownerId: request.headers.get('cookie')!.slice('test_session='.length) }),
+  isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
+}));
 vi.mock('@lokr/database', async importOriginal => ({ ...await importOriginal<typeof DatabaseModule>(), getDatabase: () => connection!.db }));
 vi.mock('./backend', async importOriginal => ({ ...await importOriginal<typeof BackendModule>(), getResumeBackend: async () => repository, triggerResumeExtraction: async () => {} }));
 
@@ -32,7 +36,7 @@ async function seed(category = 'transient_parser_failure', manualRetries = 0) {
 }
 
 async function call(ids: { resumeId: string; versionId: string }, ownerId = owner) {
-  return POST(new Request('http://localhost/retry', { method: 'POST', headers: { 'x-lokr-owner-id': ownerId } }), { params: Promise.resolve(ids) });
+  return POST(new Request('http://localhost/retry', { method: 'POST', headers: { cookie: `test_session=${ownerId}`, origin: 'http://localhost' } }), { params: Promise.resolve(ids) });
 }
 
 describe('extraction retry API', () => {
@@ -54,7 +58,7 @@ describe('extraction retry API', () => {
     await connection!.db.insert(resumeVersions).values({ id: newerId, resumeId, version: 2, extractionStatus: 'ready', reviewStatus: 'needs_review', revision: id('revision'), parsedText: 'New version' });
     await connection!.db.insert(resumeFiles).values({ id: id('file'), versionId: newerId, filename: 'new.pdf', mimeType: 'application/pdf', checksum: `sha256:${'b'.repeat(64)}`, byteSize: 20n, storageKey: id('storage') });
     const get = (target: string, ownerId = owner) => listVersions(
-      new Request('http://localhost/versions', { headers: { 'x-lokr-owner-id': ownerId } }),
+      new Request('http://localhost/versions', { headers: { cookie: `test_session=${ownerId}`, origin: 'http://localhost' } }),
       { params: Promise.resolve({ resumeId: target }) },
     );
     const response = await get(resumeId);

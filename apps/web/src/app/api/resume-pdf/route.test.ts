@@ -2,10 +2,19 @@ import { chromium } from '@playwright/test';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MAX_DISPLAY_FILENAME_CHARACTERS } from '../../../lib/api-contract/common';
+
+vi.mock('../../../lib/auth/server', () => ({
+  authenticateRequest: async (request: Request) => {
+    const ownerId = request.headers.get('cookie')?.match(/(?:^|; )test_session=([^;]+)/)?.[1];
+    return ownerId && ownerId !== 'invalid' ? { ownerId } : null;
+  },
+  isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
+}));
+
 import { POST } from './route';
 
 function request(body: string): Request {
-  return new Request('http://localhost/api/resume-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+  return new Request('http://localhost/api/resume-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: 'test_session=owner_12345678', origin: 'http://localhost' }, body });
 }
 
 describe('POST /api/resume-pdf', () => {

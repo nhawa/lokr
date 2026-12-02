@@ -1,2 +1,3 @@
-import Workspace from '../components/workspace';
-export default function Home() { return <Workspace />; }
+import AuthGate from '../components/auth-gate';
+
+export default function Home() { return <AuthGate />; }

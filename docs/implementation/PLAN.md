@@ -3,7 +3,7 @@
 ## Stage 0 — Decisions and bootstrap
 - Stack/DB/ORM are **accepted in ADR-000**: Next.js App Router/TS/Tailwind, PostgreSQL/Drizzle, pnpm and Docker Compose. License (ADR-003) and CV editing style (ADR-004) remain open.
 - Do not re-run technology-stack comparison. Follow accepted ADR-000 and implement the scaffold using the locked tools.
-- Scaffold app, lockfiles, migrations, authentication, app/data volumes, healthcheck, test runner, CI. Database workspace configuration, migration runner, and Compose app/PostgreSQL baseline are complete; authentication and the remaining M0 requirements are still pending.
+- Scaffold app, lockfiles, migrations, authentication, app/data volumes, healthcheck, test runner, CI. Database workspace configuration, migration runner, Compose baseline and single-owner authentication are implemented; remaining M0 release requirements are pending.
 
 ## Stage 1 — Local core vertical slice
 CV upload/extract/review; jobs CRUD; application state and history; dashboard. Add fixtures and E2E happy path.

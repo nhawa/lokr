@@ -21,6 +21,7 @@ services:
       context: ../..
       dockerfile: apps/web/Dockerfile
     environment:
+      APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:3000}
       DATABASE_HOST: db
       DATABASE_PORT: "5432"
       DATABASE_NAME: ${POSTGRES_DB:-lokr}

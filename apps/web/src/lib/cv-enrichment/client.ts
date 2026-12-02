@@ -9,7 +9,6 @@ import type {
   ReviewCvEnrichmentArtifactResponse,
 } from './contract';
 
-const ownerStorageKey = 'lokr.resume-owner-id';
 const apiRoot = '/api/v1/cv-enrichment-jobs';
 const resumeApiRoot = '/api/v1/resumes';
 
@@ -19,18 +18,8 @@ export class CvEnrichmentJobApiError extends Error {
   }
 }
 
-function ownerId(): string {
-  const generated = `owner_${crypto.randomUUID().replaceAll('-', '')}`;
-  const existing = window.localStorage.getItem(ownerStorageKey);
-  if (existing && /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(existing)) return existing;
-  window.localStorage.setItem(ownerStorageKey, generated);
-  return generated;
-}
-
 async function request<T>(path: string, init: RequestInit, root = apiRoot): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('x-lokr-owner-id', ownerId());
-  const response = await fetch(`${root}${path}`, { ...init, headers });
+  const response = await fetch(`${root}${path}`, init);
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string'

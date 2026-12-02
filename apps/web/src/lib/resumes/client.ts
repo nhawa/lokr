@@ -1,24 +1,13 @@
 import type { ResumeListResponse, ResumeSummary, ResumeVersionDetail } from '../api-contract/resumes';
 
-const ownerStorageKey = 'lokr.resume-owner-id';
 const apiRoot = '/api/v1/resumes';
 
 export class ResumeApiError extends Error {
   constructor(message: string, public readonly status?: number) { super(message); }
 }
 
-function ownerId(): string {
-  const generated = `owner_${crypto.randomUUID().replaceAll('-', '')}`;
-  const existing = window.localStorage.getItem(ownerStorageKey);
-  if (existing && /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(existing)) return existing;
-  window.localStorage.setItem(ownerStorageKey, generated);
-  return generated;
-}
-
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('x-lokr-owner-id', ownerId());
-  const response = await fetch(`${apiRoot}${path}`, { ...init, headers });
+  const response = await fetch(`${apiRoot}${path}`, init);
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string' ? body.detail : 'Resume request could not be completed.';

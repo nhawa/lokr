@@ -1,4 +1,3 @@
-const ownerStorageKey = 'lokr.resume-owner-id';
 const openAIKeyStorageKey = 'lokr.ai.openai.api-key';
 const apiRoot = '/api/v1/ai-connections';
 
@@ -18,20 +17,8 @@ export class AIConnectionApiError extends Error {
   }
 }
 
-function ownerId(): string {
-  const existing = window.localStorage.getItem(ownerStorageKey);
-  if (existing && /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(existing)) return existing;
-
-  const generated = `owner_${crypto.randomUUID().replaceAll('-', '')}`;
-  window.localStorage.setItem(ownerStorageKey, generated);
-  return generated;
-}
-
 async function request<T>(path = '', init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('x-lokr-owner-id', ownerId());
-
-  const response = await fetch(`${apiRoot}${path}`, { ...init, headers });
+  const response = await fetch(`${apiRoot}${path}`, init);
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string'

@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
+});
+
 test('pipeline, search, sorting, form and stage updates use one dataset', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));

@@ -3,8 +3,7 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
-import { opaqueIdSchema } from '../api-contract/common';
-import type { OwnerContext, ResumeRepository } from './repository';
+import type { ResumeRepository } from './repository';
 
 const extractionWorkerModule = '@lokr/resume-worker';
 import { LocalResumeFileStorage, unavailableResumeFileStorage } from './storage';
@@ -28,12 +27,6 @@ export function createRevision(): string {
 
 export function checksum(bytes: Uint8Array): string {
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-}
-
-export function ownerFromRequest(request: Request): OwnerContext {
-  const ownerId = request.headers.get('x-lokr-owner-id');
-  if (!ownerId || !opaqueIdSchema.safeParse(ownerId).success) throw new ResumeError('not_found');
-  return { ownerId };
 }
 
 let backend: ResumeRepository | undefined;

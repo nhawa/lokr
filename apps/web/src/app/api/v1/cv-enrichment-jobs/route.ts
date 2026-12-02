@@ -1,19 +1,22 @@
+import { authorizeApiRequest } from '../../../../lib/api-contract/authorization';
 import { createCvEnrichmentJob, CvEnrichmentJobError } from '../../../../lib/cv-enrichment/backend';
 import { createCvEnrichmentJobSchema } from '../../../../lib/cv-enrichment/contract';
 import { problem, problemResponse } from '../../../../lib/api-contract/problem';
-import { ResumeError, ownerFromRequest } from '../../../../lib/resumes/backend';
+import { ResumeError } from '../../../../lib/resumes/backend';
 import { requestId, validationResponse } from '../../../../lib/resumes/http';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request): Promise<Response> {
+  const owner = await authorizeApiRequest(request);
+  if (owner instanceof Response) return owner;
   const id = requestId();
   try {
     const body: unknown = await request.json();
     const parsed = createCvEnrichmentJobSchema.safeParse(body);
     if (!parsed.success) return validationResponse(id, parsed.error);
 
-    const job = await createCvEnrichmentJob(ownerFromRequest(request), parsed.data);
+    const job = await createCvEnrichmentJob(owner, parsed.data);
     return Response.json(job, { status: 201 });
   } catch (error) {
     if (error instanceof SyntaxError) return problemResponse(problem('malformed_request', id));

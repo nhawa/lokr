@@ -9,6 +9,15 @@ vi.mock('../../../../lib/ai-connections/backend', () => ({
   toAIConnectionResponse: (connection: unknown) => connection,
 }));
 
+
+vi.mock('../../../../lib/auth/server', () => ({
+  authenticateRequest: async (request: Request) => {
+    const ownerId = request.headers.get('cookie')?.match(/(?:^|; )test_session=([^;]+)/)?.[1];
+    return ownerId && ownerId !== 'invalid' ? { ownerId } : null;
+  },
+  isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
+}));
+
 import { GET, PUT } from './route';
 
 const connection = {
@@ -24,7 +33,7 @@ const connection = {
 function request(method: string, body?: unknown, ownerId = 'owner_12345678'): Request {
   return new Request('http://localhost/api/v1/ai-connections', {
     method,
-    headers: { 'content-type': 'application/json', 'x-lokr-owner-id': ownerId },
+    headers: { 'content-type': 'application/json', cookie: `test_session=${ownerId}`, origin: 'http://localhost', 'x-lokr-owner-id': 'owner_spoofed' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -80,7 +89,7 @@ describe('/api/v1/ai-connections', () => {
   it('does not access data without a valid owner context', async () => {
     const response = await GET(request('GET', undefined, 'invalid'));
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(401);
     expect(listSnapshots).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** A runnable Next.js, resume extraction worker, and PostgreSQL baseline is available with Docker Compose and explicit database migrations. Authentication and the full application workflow are not implemented yet. The owner header is not authentication, and resume parsing is not sandboxed; this is not production-ready.
+> **Project status: MVP v0.1 — under development.** The self-hosted stack includes owner setup/login, a resume extraction worker, PostgreSQL, and explicit migrations. Resume parsing is not sandboxed and the full application workflow is not implemented; this is not production-ready.
 
 ## Why Lokr?
 
@@ -135,7 +135,7 @@ See the [Implementation Plan](docs/implementation/PLAN.md) and [Agent Task Backl
 
 Requirements: Docker Compose, Node.js 22+, and pnpm.
 
-1. Copy the environment template and set a unique database password. Keep the password in `POSTGRES_PASSWORD` and update the host-development `DATABASE_URL` password to match.
+1. Copy the environment template and set a unique database password. Keep the password in `POSTGRES_PASSWORD` and update the host-development `DATABASE_URL` password to match. Set `APP_BASE_URL` to the exact browser origin, including the port.
 
    ```bash
    cp .env.example .env
@@ -153,9 +153,13 @@ Requirements: Docker Compose, Node.js 22+, and pnpm.
    docker compose --env-file .env -f deploy/self-hosted/compose.yaml up --build -d
    ```
 
-4. Open http://127.0.0.1:3000. The worker processes queued resume extractions separately and restarts unless stopped.
+4. Open the configured `APP_BASE_URL` and create the owner password during first setup. Keep the service accessible only to the trusted owner until setup is complete. The worker processes queued resume extractions separately and restarts unless stopped.
 
 For host development, start PostgreSQL with Compose, then start the app from the repository root. `DATABASE_URL` in `.env` is for host commands; Compose services use the internal `db` hostname. Run the resume worker separately with `NODE_OPTIONS=--conditions=react-server pnpm --filter @lokr/resume-worker start`, supplying the same database and an absolute `RESUME_STORAGE_PATH` shared with the app. Compose migrations remain an explicit one-shot `migrate` profile operation.
+
+Authentication uses an HttpOnly session cookie. For HTTPS behind a trusted reverse proxy, set `APP_BASE_URL` to the public HTTPS origin and configure TLS at the proxy. Requests from a different origin are rejected. Back up PostgreSQL and the private CV volume together before upgrading.
+
+On upgrade, first setup adopts existing local owner-scoped records. If an AI enrichment job is still running, let it finish or its lease expire before retrying setup. Record the password securely; database and file backups do not recover a forgotten password.
 
 ```bash
 pnpm install --frozen-lockfile

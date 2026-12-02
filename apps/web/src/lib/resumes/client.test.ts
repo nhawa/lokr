@@ -8,7 +8,7 @@ const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (k
 afterEach(() => { values.clear(); vi.unstubAllGlobals(); });
 
 describe('resume browser client', () => {
-  it('uses a stable owner header when listing resumes', async () => {
+  it('does not send a browser-generated owner header when listing resumes', async () => {
     vi.stubGlobal('window', { localStorage: storage });
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ data: [], page: { nextCursor: null, limit: 25 } })));
     vi.stubGlobal('fetch', fetchMock);
@@ -20,11 +20,11 @@ describe('resume browser client', () => {
     const first = fetchMock.mock.calls[0][1] as RequestInit;
     const second = fetchMock.mock.calls[1][1] as RequestInit;
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/resumes');
-    expect(new Headers(first.headers).get('x-lokr-owner-id')).toMatch(/^owner_[a-f0-9]{32}$/);
-    expect(new Headers(second.headers).get('x-lokr-owner-id')).toBe(new Headers(first.headers).get('x-lokr-owner-id'));
+    expect(new Headers(first.headers).get('x-lokr-owner-id')).toBeNull();
+    expect(new Headers(second.headers).get('x-lokr-owner-id')).toBeNull();
   });
 
-  it('fetches every resume page with the same owner', async () => {
+  it('fetches every resume page', async () => {
     vi.stubGlobal('window', { localStorage: storage });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json({ data: [{ id: 'first' }], page: { nextCursor: 'next_cursor', limit: 25 } }))
@@ -33,7 +33,7 @@ describe('resume browser client', () => {
 
     await expect(listResumes()).resolves.toEqual([{ id: 'first' }, { id: 'second' }]);
     expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/resumes?cursor=next_cursor');
-    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('x-lokr-owner-id')).toBe(new Headers(fetchMock.mock.calls[0][1].headers).get('x-lokr-owner-id'));
+    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('x-lokr-owner-id')).toBeNull();
   });
 
   it('lists versions for the requested resume', async () => {
