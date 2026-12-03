@@ -60,9 +60,27 @@ const attachmentPdf = createPdf([
   '<< /Type /EmbeddedFile /Length 0 >>\nstream\n\nendstream',
 ]);
 
+function pdfWithLink(uri: string): Uint8Array {
+  return createPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [5 0 R] >>',
+    '<< /Length 0 >>\nstream\n\nendstream',
+    `<< /Type /Annot /Subtype /Link /Rect [0 0 100 20] /A << /S /URI /URI (${uri}) >> >>`,
+  ]);
+}
+
 describe('PdfJsStructuralInspector', () => {
   it('accepts a structurally safe PDF', async () => {
     await expect(new PdfJsStructuralInspector().inspect(safePdf)).resolves.toBeUndefined();
+  });
+
+  it.each(['https://example.invalid/profile', 'mailto:person@example.invalid'])('accepts a PDF with a normal %s link without following it', async (uri) => {
+    await expect(new PdfJsStructuralInspector().inspect(pdfWithLink(uri))).resolves.toBeUndefined();
+  });
+
+  it('rejects a PDF with a disallowed link scheme', async () => {
+    await expect(new PdfJsStructuralInspector().inspect(pdfWithLink('file:///etc/passwd'))).rejects.toThrow();
   });
 
   it.each([

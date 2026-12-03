@@ -18,6 +18,7 @@ export const resumeRoutes = {
   version: '/api/v1/resumes/{resumeId}/versions/{versionId}',
   content: '/api/v1/resumes/{resumeId}/versions/{versionId}/content',
   review: '/api/v1/resumes/{resumeId}/versions/{versionId}/review',
+  reprocess: '/api/v1/resumes/{resumeId}/versions/{versionId}/reprocess',
 } as const;
 
 const supportedMimeTypes = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] as const;
@@ -168,6 +169,10 @@ export const resumeVersionDetailSchema = z.object({
 export const updateContentRequestSchema = z.object({
   text: z.string().trim().min(1).max(MAX_RESUME_CONTENT_CHARACTERS),
   source: contentSourceSchema,
+  revision: revisionTokenSchema,
+}).strict();
+
+export const reprocessRequestSchema = z.object({
   revision: revisionTokenSchema,
 }).strict();
 

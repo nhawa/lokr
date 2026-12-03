@@ -47,12 +47,15 @@ Supported codes: `malformed_request` (400), `validation_failed` (400), `export_r
 | GET | `/api/v1/resumes/{resumeId}/versions/{versionId}` | — | version detail |
 | PATCH | `/api/v1/resumes/{resumeId}/versions/{versionId}/content` | JSON `{ text, source, revision }` | version detail |
 | POST | `/api/v1/resumes/{resumeId}/versions/{versionId}/review` | JSON `{ revision, confirm: true }` | version detail |
+| POST | `/api/v1/resumes/{resumeId}/versions/{versionId}/reprocess` | JSON `{ revision }` | queued candidate version detail (202) |
 
 Resume collection responses are `{ "data": [...], "page": { "nextCursor": null, "limit": 25 } }`. Version history responses are `{ "data": [...] }`. IDs, cursors, revision tokens, and request IDs are opaque. Timestamps are ISO 8601 UTC. Create/upload calls accept an optional idempotency key; implementations must bind it to the authenticated owner and request semantics.
 
 Resume summaries intentionally exclude parsed and edited text. Version detail includes original document metadata (`filename`, MIME type, byte size, checksum, upload timestamp), extraction and review state, and content only when available. Storage paths and keys are never public.
 
 Lifecycle enums are extraction: `queued`, `processing`, `ready`, `failed`; review: `not_ready`, `needs_review`, `reviewed`. Review can be confirmed only after extraction is ready and with the current revision. For ready content, `needs_review` returns `reviewedAt: null`; `reviewed` returns a UTC review completion timestamp. Content sources are `parsed` and `owner_edit`; PATCH requires an optimistic revision token. Content is untrusted text and must be rendered safely. Schema validation does not sanitize HTML.
+
+Reprocessing copies the owned, ready source version's private original file into a distinct version and queues it for isolated extraction. A stale source revision returns `409`; missing or unowned versions return `404`. Poll the candidate's version detail until extraction is `ready` or `failed`. Its extracted text is available as `content.parsedText` when ready; it is a proposal for the owner to preview, not an update to the source version. The original file, edits, and review state remain unchanged. Applying the proposal requires a separate explicit content update.
 
 Uploads support PDF and DOCX and have an initial 10 MiB declared-byte limit. The original file is write-only. The server must enforce authenticated ownership, CSRF protection for cookie sessions, normalized filenames, MIME and file-signature verification, byte and decompression limits, opaque storage keys outside public assets, parser isolation, and no macro execution. Browser-provided MIME and filenames are insufficient.
 

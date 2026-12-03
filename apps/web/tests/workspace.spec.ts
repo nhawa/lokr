@@ -84,6 +84,76 @@ test('CV detail keeps a file-first Markdown editor and readable live preview', a
   await expect(page.getByRole('status')).toContainText('CV changes saved locally.');
 });
 
+test('CV source and preview use full width in vertical order', async ({ page }) => {
+  await page.goto('/#/cv/CV02');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await page.locator('.cv-file-layout').boundingBox();
+    const source = await page.locator('#cv-editor').boundingBox();
+    const preview = await page.locator('#cv-preview').boundingBox();
+    expect(layout && source && preview).toBeTruthy();
+    expect(Math.abs(source!.width - layout!.width)).toBeLessThan(1);
+    expect(Math.abs(preview!.width - layout!.width)).toBeLessThan(1);
+    expect(preview!.y).toBeGreaterThanOrEqual(source!.y + source!.height);
+  }
+});
+
+test('CV preview preserves extracted line breaks and bullet lists', async ({ page }) => {
+  await page.goto('/#/cv/CV02');
+  await page.getByLabel('CV source (Markdown)').fill('Candidate Name\nContact information\n\nSUMMARY\nFirst line\nSecond line\n\nSKILLS\n● Backend engineering\n• Databases\n- Markdown item');
+  const preview = page.locator('#cv-preview');
+  await expect(preview.locator('p').first()).toHaveText('Candidate Name\nContact information');
+  await expect(preview.locator('p').first()).toHaveCSS('white-space', 'pre-line');
+  await expect(preview.locator('li')).toHaveText(['Backend engineering', 'Databases', 'Markdown item']);
+  await expect(preview.locator('ul')).toHaveCSS('list-style-type', 'disc');
+});
+
+test('live preview renders semantic Markdown without executing HTML on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/#/cv/CV02');
+  await page.getByLabel('CV source (Markdown)').fill('# Candidate\n\n## Experience\n\n- **Engineer** with *focus*\n\n<img src=x onerror="window.previewExecuted=true">');
+  const preview = page.getByRole('article', { name: 'CV live preview' });
+  await expect(preview.getByRole('heading', { name: 'Experience' })).toBeVisible();
+  await expect(preview.locator('li strong')).toHaveText('Engineer');
+  await expect(preview.locator('li em')).toHaveText('focus');
+  await expect(preview.locator('img')).toHaveCount(0);
+  await expect(preview).toContainText('<img src=x');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('live preview preserves escaped PDF text and numbered list formatting', async ({ page }) => {
+  await page.goto('/#/cv/CV02');
+  await page.getByLabel('CV source (Markdown)').fill(String.raw`## R&D \#1
+
+Literal \*stars\* and \\ path, \[profile\], \<tag\>
+
+3. ***Lead \*engineer\****
+4) **Built \_systems\_**
+`);
+  const preview = page.getByRole('article', { name: 'CV live preview' });
+  await expect(preview.getByRole('heading', { name: 'R&D #1' })).toBeVisible();
+  await expect(preview.locator('p')).toHaveText('Literal *stars* and \\ path, [profile], <tag>');
+  await expect(preview.locator('p em')).toHaveCount(0);
+  await expect(preview.locator('ol')).toHaveAttribute('start', '3');
+  await expect(preview.locator('ol li')).toHaveText(['Lead *engineer*', 'Built _systems_']);
+  await expect(preview.locator('ol li').first().locator('strong em')).toHaveText('Lead *engineer*');
+  await expect(preview.locator('ol li').last().locator('strong')).toHaveText('Built _systems_');
+  await expect(preview.locator('tag')).toHaveCount(0);
+});
+
+test('long CV preview does not overlap local import controls while scrolling', async ({ page }) => {
+  await page.goto('/#/cv/CV02');
+  await page.getByLabel('CV source (Markdown)').fill(Array.from({ length: 90 }, (_, i) => `● Experience item ${i + 1}`).join('\n'));
+  const preview = page.locator('#cv-preview');
+  const localImport = page.locator('#cv-local-import');
+  await localImport.scrollIntoViewIfNeeded();
+  const previewBox = await preview.boundingBox();
+  const importBox = await localImport.boundingBox();
+  expect(previewBox).not.toBeNull();
+  expect(importBox).not.toBeNull();
+  expect(previewBox!.y + previewBox!.height).toBeLessThanOrEqual(importBox!.y);
+});
+
 test('review tailored CV previews the approved version and uses the PDF export action', async ({ page }) => {
   await page.goto('/#/jobs/J01/flow/review');
   await expect(page.getByRole('heading', { level: 1, name: 'Review tailored CV' })).toBeVisible();

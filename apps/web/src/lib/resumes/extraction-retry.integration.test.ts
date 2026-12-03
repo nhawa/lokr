@@ -9,7 +9,10 @@ import { eq } from 'drizzle-orm';
 
 vi.mock('server-only', () => ({}));
 vi.mock('../auth/server', () => ({
-  authenticateRequest: async (request: Request) => ({ ownerId: request.headers.get('cookie')!.slice('test_session='.length) }),
+  authenticateRequest: async (request: Request) => {
+    const cookie = request.headers.get('cookie');
+    return cookie ? { ownerId: cookie.slice('test_session='.length) } : null;
+  },
   isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
 }));
 vi.mock('@lokr/database', async importOriginal => ({ ...await importOriginal<typeof DatabaseModule>(), getDatabase: () => connection!.db }));
@@ -17,12 +20,31 @@ vi.mock('./backend', async importOriginal => ({ ...await importOriginal<typeof B
 
 import { PostgresResumeRepository } from './postgres-repository';
 import { POST } from '../../app/api/v1/resumes/[resumeId]/versions/[versionId]/retry/route';
+import { POST as reprocess } from '../../app/api/v1/resumes/[resumeId]/versions/[versionId]/reprocess/route';
+import { GET as versionDetail } from '../../app/api/v1/resumes/[resumeId]/versions/[versionId]/route';
+import type { ResumeFileStorage } from './storage';
 import { GET as listVersions } from '../../app/api/v1/resumes/[resumeId]/versions/route';
 
 const schema = `lokr_retry_test_${randomUUID().replaceAll('-', '')}`;
 const quotedSchema = `"${schema}"`;
 let connection: DatabaseConnection | undefined;
-const repository = new PostgresResumeRepository();
+const files = new Map<string, Uint8Array>();
+let afterPut: (() => Promise<void>) | undefined;
+const storage: ResumeFileStorage = {
+  async put({ bytes }) {
+    const storageKey = randomUUID();
+    files.set(storageKey, bytes.slice());
+    await afterPut?.();
+    return { storageKey };
+  },
+  async read(key) {
+    const bytes = files.get(key);
+    if (!bytes) throw new Error('missing');
+    return bytes;
+  },
+  async remove(key) { files.delete(key); },
+};
+const repository = new PostgresResumeRepository(storage);
 const owner = 'owner_test_123';
 const id = (prefix: string) => `${prefix}_${randomUUID().replaceAll('-', '')}`;
 
@@ -49,7 +71,7 @@ describe('extraction retry API', () => {
     connection = createDatabaseConnection(url.toString());
     await applyMigrations(connection);
   });
-  beforeEach(async () => { await connection!.sql.unsafe(`TRUNCATE TABLE ${quotedSchema}.resumes CASCADE`); });
+  beforeEach(async () => { await connection!.sql.unsafe(`TRUNCATE TABLE ${quotedSchema}.resumes CASCADE`); files.clear(); afterPut = undefined; });
   afterAll(async () => { if (connection) { try { await connection.sql.unsafe(`DROP SCHEMA IF EXISTS ${quotedSchema} CASCADE`); } finally { await connection.close(); } } });
 
   it('lists full versions newest first and isolates missing, archived, and other owners’ resumes', async () => {
@@ -120,5 +142,60 @@ describe('extraction retry API', () => {
     expect((await call(ids)).status).toBe(409);
     const [job] = await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, ids.jobId));
     expect(job).toMatchObject({ status: 'failed', attempts: 3, manualRetries: 0 });
+  });
+
+  it('queues a separate private candidate and preserves the reviewed original', async () => {
+    const resume = await repository.create({ ownerId: owner }, 'Resume');
+    const bytes = new TextEncoder().encode('%PDF-synthetic');
+    const original = await repository.upload({ ownerId: owner }, resume.id, { filename: 'resume.pdf', mimeType: 'application/pdf', byteSize: bytes.length }, bytes);
+    const reviewedAt = new Date();
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'ready', reviewStatus: 'reviewed', reviewedAt, parsedText: 'Original', editedText: 'Reviewed edit', source: 'owner_edit', revision: 'revision_original' }).where(eq(resumeVersions.id, original.id));
+    const ids = { resumeId: resume.id, versionId: original.id };
+    const request = (revision: string, ownerId = owner, origin = 'http://localhost') => new Request('http://localhost/reprocess', { method: 'POST', headers: { cookie: `test_session=${ownerId}`, origin, 'content-type': 'application/json' }, body: JSON.stringify({ revision }) });
+    expect((await reprocess(request('revision_original', 'another_owner'), { params: Promise.resolve(ids) })).status).toBe(404);
+    expect((await reprocess(request('revision_original', owner, 'http://other'), { params: Promise.resolve(ids) })).status).toBe(403);
+    expect((await reprocess(new Request('http://localhost/reprocess', { method: 'POST', headers: { origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify({ revision: 'revision_original' }) }), { params: Promise.resolve(ids) })).status).toBe(401);
+    expect((await reprocess(request('revision_stale'), { params: Promise.resolve(ids) })).status).toBe(409);
+    const response = await reprocess(request('revision_original'), { params: Promise.resolve(ids) });
+    expect(response.status).toBe(202);
+    const candidate = await response.json();
+    expect(candidate).toMatchObject({ resumeId: resume.id, version: 2, extractionStatus: 'queued', reviewStatus: 'not_ready', content: null });
+    expect(candidate.id).not.toBe(original.id);
+    const storedFiles = await connection!.db.select().from(resumeFiles);
+    const sourceFile = storedFiles.find(file => file.versionId === original.id)!;
+    const candidateFile = storedFiles.find(file => file.versionId === candidate.id)!;
+    expect(candidateFile.storageKey).not.toBe(sourceFile.storageKey);
+    expect(files.get(candidateFile.storageKey)).toEqual(bytes);
+    const [job] = await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.versionId, candidate.id));
+    expect(job.status).toBe('queued');
+    const [source] = await connection!.db.select().from(resumeVersions).where(eq(resumeVersions.id, original.id));
+    expect(source).toMatchObject({ parsedText: 'Original', editedText: 'Reviewed edit', source: 'owner_edit', reviewStatus: 'reviewed', reviewedAt, revision: 'revision_original' });
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'ready', reviewStatus: 'needs_review', parsedText: '# Candidate' }).where(eq(resumeVersions.id, candidate.id));
+    const polled = await versionDetail(new Request('http://localhost/version', { headers: { cookie: `test_session=${owner}` } }), { params: Promise.resolve({ resumeId: resume.id, versionId: candidate.id }) });
+    expect(await polled.json()).toMatchObject({ id: candidate.id, content: { parsedText: '# Candidate' } });
+  });
+
+  it('rejects a source revision changed during copying and removes the candidate file', async () => {
+    const resume = await repository.create({ ownerId: owner }, 'Resume');
+    const bytes = new TextEncoder().encode('%PDF-synthetic');
+    const original = await repository.upload({ ownerId: owner }, resume.id, { filename: 'resume.pdf', mimeType: 'application/pdf', byteSize: bytes.length }, bytes);
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'ready', reviewStatus: 'needs_review', parsedText: 'Original', revision: 'revision_original' }).where(eq(resumeVersions.id, original.id));
+    afterPut = async () => { await connection!.db.update(resumeVersions).set({ revision: 'revision_changed' }).where(eq(resumeVersions.id, original.id)); };
+    const response = await reprocess(new Request('http://localhost/reprocess', { method: 'POST', headers: { cookie: `test_session=${owner}`, origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify({ revision: 'revision_original' }) }), { params: Promise.resolve({ resumeId: resume.id, versionId: original.id }) });
+    expect(response.status).toBe(409);
+    expect(files.size).toBe(1);
+    expect(await connection!.db.select().from(resumeVersions).where(eq(resumeVersions.resumeId, resume.id))).toHaveLength(1);
+  });
+
+  it('does not queue a candidate when the stored original is corrupted', async () => {
+    const resume = await repository.create({ ownerId: owner }, 'Resume');
+    const bytes = new TextEncoder().encode('%PDF-synthetic');
+    const original = await repository.upload({ ownerId: owner }, resume.id, { filename: 'resume.pdf', mimeType: 'application/pdf', byteSize: bytes.length }, bytes);
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'ready', reviewStatus: 'needs_review', parsedText: 'Original', revision: 'revision_original' }).where(eq(resumeVersions.id, original.id));
+    const [file] = await connection!.db.select().from(resumeFiles).where(eq(resumeFiles.versionId, original.id));
+    files.set(file.storageKey, new TextEncoder().encode('%PDF-corrupted'));
+    const response = await reprocess(new Request('http://localhost/reprocess', { method: 'POST', headers: { cookie: `test_session=${owner}`, origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify({ revision: 'revision_original' }) }), { params: Promise.resolve({ resumeId: resume.id, versionId: original.id }) });
+    expect(response.status).toBe(503);
+    expect(await connection!.db.select().from(resumeVersions).where(eq(resumeVersions.resumeId, resume.id))).toHaveLength(1);
   });
 });

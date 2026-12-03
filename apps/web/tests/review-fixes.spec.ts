@@ -72,6 +72,84 @@ const version = (id: string, resume: string, text?: string) => ({
   createdAt: timestamp, updatedAt: timestamp,
 });
 
+test('reprocessing previews a separate candidate and protects unsaved changes', async ({ page }) => {
+  const candidateId = 'version_candidate_1';
+  const candidateText = '# Reprocessed\n\n- **New** extraction';
+  let sourceRevision = 'revision_1';
+  let posts = 0;
+  let writes = 0;
+  await page.route('**/api/v1/resumes**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
+    if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: [version(versionId, resumeId, extractedText)] } });
+    if (path.endsWith('/reprocess')) {
+      posts += 1;
+      expect(route.request().postDataJSON()).toEqual({ revision: 'revision_1' });
+      return route.fulfill({ status: 202, json: version(candidateId, resumeId) });
+    }
+    if (method !== 'GET') { writes += 1; return route.fulfill({ status: 500 }); }
+    if (path.endsWith(candidateId)) return route.fulfill({ json: version(candidateId, resumeId, candidateText) });
+    const source = version(versionId, resumeId, extractedText);
+    return route.fulfill({ json: { ...source, content: { ...source.content!, revision: sourceRevision } } });
+  });
+  await page.goto(`/#/cv/${versionId}`);
+  const editor = page.getByLabel('CV source (Markdown)');
+  await expect(editor).toHaveValue(extractedText);
+  await editor.fill('My unsaved draft');
+  await page.getByRole('button', { name: 'Reprocess original file' }).click();
+  const candidate = page.getByRole('article', { name: 'Reprocessing candidate preview' });
+  await expect(candidate.getByRole('heading', { name: 'Reprocessed' })).toBeVisible();
+  await expect(editor).toHaveValue('My unsaved draft');
+  await editor.fill('Newer draft');
+  await expect(page.getByRole('button', { name: 'Apply to editor' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Reject candidate' }).click();
+  await expect(editor).toHaveValue('Newer draft');
+  await page.getByRole('button', { name: 'Reprocess original file' }).click();
+  await expect(candidate).toBeVisible();
+  sourceRevision = 'revision_2';
+  await page.getByRole('button', { name: 'Apply to editor' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'saved version changed' })).toBeVisible();
+  await expect(editor).toHaveValue('Newer draft');
+  sourceRevision = 'revision_1';
+  await page.getByRole('button', { name: 'Apply to editor' }).click();
+  await expect(editor).toHaveValue(candidateText);
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  expect(posts).toBe(2);
+  expect(writes).toBe(0);
+});
+
+test('cancelled or failed reprocessing never changes the editor', async ({ page }) => {
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let requests = 0;
+  await page.route('**/api/v1/resumes**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
+    if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: [version(versionId, resumeId, extractedText)] } });
+    if (path.endsWith('/reprocess')) {
+      requests += 1;
+      if (requests === 1) { started.resolve(); await pending.promise; return route.fulfill({ status: 202, json: version('version_cancelled', resumeId) }); }
+      return route.fulfill({ status: 409 });
+    }
+    return route.fulfill({ json: version(versionId, resumeId, extractedText) });
+  });
+  await page.goto(`/#/cv/${versionId}`);
+  const editor = page.getByLabel('CV source (Markdown)');
+  await expect(editor).toHaveValue(extractedText);
+  await editor.fill('Keep this draft');
+  await page.getByRole('button', { name: 'Reprocess original file' }).click();
+  await started.promise;
+  await page.locator('#cv-reprocess').getByRole('button', { name: 'Cancel' }).click();
+  pending.resolve();
+  await page.getByRole('button', { name: 'Reprocess original file' }).click();
+  await expect(page.locator('#cv-reprocess').getByRole('alert')).toContainText('Could not start reprocessing');
+  await expect(editor).toHaveValue('Keep this draft');
+  await expect(page.getByRole('article', { name: 'Reprocessing candidate preview' })).toHaveCount(0);
+});
+
 test('queued upload displays extracted text in the editor and preview', async ({ page }) => {
   const extraction = Promise.withResolvers<void>();
   await page.route('**/api/v1/resumes**', async route => {

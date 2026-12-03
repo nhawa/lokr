@@ -24,11 +24,13 @@ async function assertPageIsSafe(page: PDFPageProxy): Promise<void> {
 
   if (hasValues(actions)) throw new Error('PDF contains JavaScript actions');
   if (annotations.some(function hasUnsafeAnnotation(annotation) {
+    const safeLink = annotation.subtype === 'Link'
+      && typeof annotation.url === 'string'
+      && /^(?:https?:|mailto:)/i.test(annotation.url);
     return annotation.js !== undefined
       || annotation.actions !== undefined
       || annotation.action !== undefined
-      || annotation.unsafeUrl !== undefined
-      || annotation.url !== undefined
+      || (!safeLink && (annotation.unsafeUrl !== undefined || annotation.url !== undefined))
       || annotation.attachment !== undefined
       || annotation.file !== undefined;
   })) {

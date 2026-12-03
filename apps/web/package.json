@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests",
     "test": "vitest run",
-    "test:db": "vitest run src/lib/resumes/postgres-repository.integration.test.ts src/lib/cv-enrichment/local-import.integration.test.ts",
+    "test:db": "vitest run src/lib/resumes/postgres-repository.integration.test.ts src/lib/resumes/extraction-retry.integration.test.ts src/lib/cv-enrichment/local-import.integration.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

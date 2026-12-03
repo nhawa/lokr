@@ -180,19 +180,37 @@ function Pipeline({ tally, selected, choose }: { tally: Record<Stage, number>; s
 function ApplicationRows({ data, applications, empty }: { data: WorkspaceData; applications: Application[]; empty: string }) { return applications.length ? <div className="item-list">{applications.map(app => { const job = data.jobs.find(item => item.id === app.jobId)!; const resume = data.resumes.find(item => item.id === app.resumeVersionId); return <ListItem href={`#/applications/${app.id}`} key={app.id} title={job.title} subtitle={job.company} meta={resume?.name || 'Not linked'} status={<span className="pill">{stageLabel(app.status)}</span>} detail={<><span>{date(app.updatedAt)}</span><small>{time(app.updatedAt)}</small></>} trailing={<ArrowRight size={16} />} label={`Open ${job.title} application`} />; })}</div> : <Empty>{empty}</Empty>; }
 function GroupedApplicationList({ data, applications, update, initialStage }: { data: WorkspaceData; applications: Application[]; update: (data: WorkspaceData, message: string) => void; initialStage: string }) { const [expanded, setExpanded] = useState(initialStage); return <div className="grouped-applications" role="region" aria-label="Applications grouped by stage">{stages.map(([stage, label]) => { const items = applications.filter(item => item.status === stage); const open = expanded === stage; return <section className="application-group" key={stage} aria-labelledby={`group-${stage}`}><button className="application-group-toggle" id={`group-${stage}`} type="button" aria-expanded={open} aria-controls={`group-items-${stage}`} aria-label={`${open ? 'Collapse' : 'Expand'} ${label} applications, ${items.length} total`} onClick={() => setExpanded(open ? '' : stage)}><ChevronDown size={18} aria-hidden="true" /><span>{label}</span><span className="group-count num">{items.length}</span></button><div id={`group-items-${stage}`} hidden={!open}>{items.length ? <div className="grouped-application-cards">{items.map(app => { const job = data.jobs.find(item => item.id === app.jobId)!; const resume = data.resumes.find(item => item.id === app.resumeVersionId); return <article className="grouped-application-card" key={app.id}><a href={`#/applications/${app.id}`}><span className="identity"><b>{job.title}</b><small>{job.company}</small></span><span className="grouped-card-meta"><span className="pill">{stageLabel(app.status)}</span><small>{resume?.name || 'Not linked'}</small></span></a><Select className="grouped-stage-select" label={`Change stage for ${job.title}`} value={app.status} onChange={value => update(updateStage(data, app.id, value as Stage, now()), 'Application stage saved locally.')}><StageOptions /></Select></article>; })}</div> : <p className="zero-state">No applications in this stage.</p>}</div></section>; })}</div>; }
 function InlineMarkdown({ text }: { text: string }) {
-  return <>{text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, index) => part.startsWith('**') && part.endsWith('**') ? <strong key={index}>{part.slice(2, -2)}</strong> : part.startsWith('`') && part.endsWith('`') ? <code key={index}>{part.slice(1, -1)}</code> : part)}</>;
+  const unescape = (value: string) => value.replace(/\\([\\`*_{}\[\]<>#|~])/g, '$1');
+  return <>{text.split(/(\\[\\`*_{}\[\]<>#|~]|\*\*\*(?:\\.|[^*\\\n])+\*\*\*|\*\*(?:\\.|[^*\\\n])+\*\*|__(?:\\.|[^_\\\n])+__|\*(?:\\.|[^*\\\n])+\*|_(?:\\.|[^_\\\n])+_|`[^`\n]+`)/g).map((part, index) => {
+    if (part.startsWith('\\')) return unescape(part);
+    if (part.startsWith('***') && part.endsWith('***')) return <strong key={index}><em>{unescape(part.slice(3, -3))}</em></strong>;
+    if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__'))) return <strong key={index}>{unescape(part.slice(2, -2))}</strong>;
+    if ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_'))) return <em key={index}>{unescape(part.slice(1, -1))}</em>;
+    if (part.startsWith('`') && part.endsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>;
+    return part;
+  })}</>;
 }
-function MarkdownPreview({ text }: { text: string }) {
+function MarkdownPreview({ text, label = 'CV live preview' }: { text: string; label?: string }) {
   const lines = text.split(/\r?\n/); const blocks: ReactNode[] = []; let index = 0;
   while (index < lines.length) {
     const line = lines[index];
     if (!line.trim()) { index += 1; continue; }
-    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
-    if (heading) { const Tag = (`h${heading[1].length}` as 'h1' | 'h2' | 'h3'); blocks.push(<Tag key={index}><InlineMarkdown text={heading[2]} /></Tag>); index += 1; continue; }
-    if (/^[-*]\s+/.test(line)) { const items: string[] = []; while (index < lines.length && /^[-*]\s+/.test(lines[index])) { items.push(lines[index].replace(/^[-*]\s+/, '')); index += 1; } blocks.push(<ul key={index}>{items.map((item, itemIndex) => <li key={itemIndex}><InlineMarkdown text={item} /></li>)}</ul>); continue; }
-    const paragraph: string[] = []; while (index < lines.length && lines[index].trim() && !/^(#{1,3})\s+/.test(lines[index]) && !/^[-*]\s+/.test(lines[index])) { paragraph.push(lines[index]); index += 1; } blocks.push(<p key={index}><InlineMarkdown text={paragraph.join(' ')} /></p>);
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+    if (heading) { const Tag = (`h${heading[1].length}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'); blocks.push(<Tag key={index}><InlineMarkdown text={heading[2]} /></Tag>); index += 1; continue; }
+    const list = /^\s*(?:([-*+•●])|(\d+)[.)])\s+/.exec(line);
+    if (list) {
+      const ordered = !!list[2]; const items: string[] = [];
+      while (index < lines.length) {
+        const item = /^\s*(?:([-*+•●])|(\d+)[.)])\s+/.exec(lines[index]);
+        if (!item || !!item[2] !== ordered) break;
+        items.push(lines[index].slice(item[0].length)); index += 1;
+      }
+      const children = items.map((item, itemIndex) => <li key={itemIndex}><InlineMarkdown text={item} /></li>);
+      blocks.push(ordered ? <ol key={index} start={Number(list[2])}>{children}</ol> : <ul key={index}>{children}</ul>); continue;
+    }
+    const paragraph: string[] = []; while (index < lines.length && lines[index].trim() && !/^(#{1,6})\s+/.test(lines[index]) && !/^\s*(?:[-*+•●]|\d+[.)])\s+/.test(lines[index])) { paragraph.push(lines[index]); index += 1; } blocks.push(<p key={index} style={{ whiteSpace: 'pre-line' }}><InlineMarkdown text={paragraph.join('\n')} /></p>);
   }
-  return <article className="markdown-preview" aria-label="CV live preview">{blocks.length ? blocks : <p className="muted">No extracted text to preview.</p>}</article>;
+  return <article className="markdown-preview" aria-label={label}>{blocks.length ? blocks : <p className="muted">No extracted text to preview.</p>}</article>;
 }
 function DocumentEditor({ doc }: { doc: Resume }) {
   const [uploadCount, setUploadCount] = useState(0);
@@ -203,6 +221,80 @@ function DocumentEditor({ doc }: { doc: Resume }) {
     previousServerText.current = doc.text;
     setText(current => current === previous ? doc.text : current);
   }, [doc.text]);
+  const [candidate, setCandidate] = useState<ResumeVersionDetail | null>(null);
+  const [candidateBase, setCandidateBase] = useState<{ text: string; revision: string } | null>(null);
+  const [candidateBusy, setCandidateBusy] = useState(false);
+  const [candidateError, setCandidateError] = useState('');
+  const [candidatePoll, setCandidatePoll] = useState(0);
+  const candidateGeneration = useRef(0);
+  const latestDraft = useRef({ text, revision: doc.revision });
+  latestDraft.current = { text, revision: doc.revision };
+  useEffect(() => () => { candidateGeneration.current += 1; }, []);
+  const cancelCandidate = () => {
+    candidateGeneration.current += 1;
+    setCandidate(null); setCandidateBase(null); setCandidateBusy(false); setCandidateError('');
+  };
+  const reprocess = async () => {
+    if (!doc.resumeId || !doc.versionId || !doc.revision || candidateBusy || candidate) return;
+    const generation = ++candidateGeneration.current;
+    const base = { text, revision: doc.revision };
+    setCandidateBase(base); setCandidateBusy(true); setCandidateError('');
+    try {
+      const response = await fetch(`/api/v1/resumes/${encodeURIComponent(doc.resumeId)}/versions/${encodeURIComponent(doc.versionId)}/reprocess`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: base.revision }),
+      });
+      if (!response.ok) throw new Error();
+      const detail: ResumeVersionDetail = await response.json();
+      if (generation !== candidateGeneration.current) return;
+      workspace.addVersion(doc, detail);
+      setCandidate(detail);
+    } catch {
+      if (generation === candidateGeneration.current) { setCandidateBase(null); setCandidateError('Could not start reprocessing. The source may have changed; refresh and try again.'); }
+    } finally {
+      if (generation === candidateGeneration.current) setCandidateBusy(false);
+    }
+  };
+  const applyCandidate = async () => {
+    if (!candidate || !candidateBase || !doc.resumeId || !doc.versionId || candidateBusy || busy || candidateBase.text !== text || candidateBase.revision !== doc.revision) return;
+    const generation = candidateGeneration.current;
+    setCandidateBusy(true); setCandidateError('');
+    try {
+      const source = await getVersion(doc.resumeId, doc.versionId);
+      if (generation !== candidateGeneration.current) return;
+      if (source.content?.revision !== candidateBase.revision || latestDraft.current.revision !== candidateBase.revision || latestDraft.current.text !== candidateBase.text) {
+        setCandidateError('The draft or saved version changed since reprocessing started. Reject this candidate and start again.');
+        return;
+      }
+      setText(candidate.content?.parsedText ?? '');
+      cancelCandidate();
+    } catch {
+      if (generation === candidateGeneration.current) setCandidateError('Could not verify the source version. Try again.');
+    } finally {
+      if (generation === candidateGeneration.current) setCandidateBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!candidate || !doc.resumeId || (candidate.extractionStatus !== 'queued' && candidate.extractionStatus !== 'processing')) return;
+    let active = true;
+    let timer: number;
+    const generation = candidateGeneration.current;
+    const deadline = Date.now() + 60_000;
+    const poll = async () => {
+      try {
+        const detail = await getVersion(doc.resumeId!, candidate.id);
+        if (!active || generation !== candidateGeneration.current) return;
+        setCandidate(detail); workspace.updateVersion(detail); setCandidateError('');
+        if (detail.extractionStatus === 'queued' || detail.extractionStatus === 'processing') {
+          if (Date.now() >= deadline) setCandidateError('Automatic updates stopped. Refresh candidate status to try again.');
+          else timer = window.setTimeout(poll, 1000);
+        }
+      } catch {
+        if (active && generation === candidateGeneration.current) setCandidateError('Could not refresh candidate status. Try again.');
+      }
+    };
+    void poll();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [candidate?.id, candidatePoll, doc.resumeId]);
   const [pollCycle, setPollCycle] = useState(0);
   const [pollStopped, setPollStopped] = useState(false);
   const [statusError, setStatusError] = useState('');
@@ -372,6 +464,8 @@ function DocumentEditor({ doc }: { doc: Resume }) {
   return <>{workspace.heading('CV editor', `${doc.name} · ${reviewLabel}. Edit the extracted source text with a live preview.`, <><Action href="#/cv/upload" secondary><Upload size={16} />Upload CV</Action><Action onClick={preview} secondary>Preview</Action><Action onClick={() => void save()} primary disabled={!dirty || busy}>Save</Action><Action href="#/cv" secondary><ArrowLeft size={16} />Back to CVs</Action></>)}
     {doc.apiBacked && doc.resumeId && <Panel id="cv-versions" title="CV versions"><p className="muted">Select a version to view or edit it. Uploading another file adds a version to this CV.</p><div className="item-list">{workspace.data.resumes.filter(item => item.resumeId === doc.resumeId).map(item => <ListItem key={item.id} title={item.id === doc.id ? 'Current version' : 'Other version'} subtitle={`${date(item.createdAt)} ${time(item.createdAt)} · ${item.versionId}`} status={<span className="pill">{item.extractionStatus === 'queued' ? 'Queued' : item.extractionStatus === 'processing' ? 'Processing' : item.extractionStatus === 'failed' ? 'Failed' : item.reviewState === 'reviewed' ? 'Reviewed' : 'Needs review'}</span>} pressed={item.id === doc.id} onClick={() => { if (item.id !== doc.id && (!dirty || window.confirm('Discard unsaved changes and switch versions?'))) go(`#/cv/${item.id}`); }} label={`Open version ${item.versionId}`} />)}</div><h3>Upload a new version</h3>{uploadCount > 0 && <p role="status">Version uploaded. Select it above to view its extraction status.</p>}<UploadForm key={uploadCount} onSave={async file => { const detail = await uploadVersion(doc.resumeId!, file); workspace.addVersion(doc, detail); setUploadCount(count => count + 1); }} /></Panel>}
     {doc.extractionStatus && <section aria-label="Extraction status"><p role="status">Extraction status: {doc.extractionStatus === 'queued' ? 'Queued' : doc.extractionStatus === 'processing' ? 'Processing' : doc.extractionStatus === 'ready' ? 'Ready' : 'Failed'}</p>{doc.extractionStatus === 'failed' && <p>{doc.extractionFailureCategory === 'unsupported_document' ? 'This document is not supported.' : doc.extractionFailureCategory === 'unreadable_document' ? 'This document could not be read. Try another file.' : 'Extraction is temporarily unavailable.'}</p>}{pollStopped && pendingExtraction && <p>Automatic status updates stopped. Refresh to check again.</p>}{statusError && <p className="form-error" role="alert">{statusError}</p>}<div className="form-actions"><Action secondary disabled={statusBusy} onClick={() => void refreshExtraction(false)}>Refresh status</Action>{doc.extractionStatus === 'failed' && doc.extractionFailureCategory === 'processing_unavailable' && <Action secondary disabled={statusBusy} onClick={() => void refreshExtraction(true)}>Retry extraction</Action>}</div></section>}
+    {doc.apiBacked && (candidateBusy || candidate) && <p className="muted">Cancel or reject closes this preview only; a separate candidate may still finish processing and remain in version history.</p>}
+    {doc.apiBacked && doc.resumeId && doc.versionId && doc.revision && <Panel id="cv-reprocess" title="Reprocess original file"><p className="muted">Extract the original file again locally as a separate version. Your current draft and saved version are unchanged unless you explicitly apply and save the result.</p>{!candidate && !candidateBusy && <Action secondary onClick={() => void reprocess()}>Reprocess original file</Action>}{candidateBusy && !candidate && <p role="status">Starting reprocessing…</p>}{candidate && <><p role="status">Candidate status: {candidate.extractionStatus === 'queued' ? 'Queued' : candidate.extractionStatus === 'processing' ? 'Processing' : candidate.extractionStatus === 'ready' ? 'Ready' : 'Failed'}</p>{candidate.extractionStatus === 'failed' && <p>Candidate extraction failed. Your source and draft are unchanged.</p>}{candidate.extractionStatus === 'ready' && <><p>Review this candidate before replacing the editor contents. Applying does not save it.</p><MarkdownPreview text={candidate.content?.parsedText ?? ''} label="Reprocessing candidate preview" />{candidateBase && (candidateBase.text !== text || candidateBase.revision !== doc.revision) && <p role="alert">The draft or saved version changed since reprocessing started. Reject this candidate and start again to protect your changes.</p>}</>}<div className="form-actions">{candidate.extractionStatus === 'ready' && <Action primary disabled={!candidateBase || candidateBase.text !== text || candidateBase.revision !== doc.revision || busy || candidateBusy} onClick={() => void applyCandidate()}>{candidateBusy ? 'Checking source…' : 'Apply to editor'}</Action>}{candidateError && (candidate.extractionStatus === 'queued' || candidate.extractionStatus === 'processing') && <Action secondary onClick={() => setCandidatePoll(value => value + 1)}>Refresh candidate status</Action>}<Action secondary onClick={cancelCandidate}>Reject candidate</Action></div></>}{candidateBusy && !candidate && <Action secondary onClick={cancelCandidate}>Cancel</Action>}{candidateError && <p className="form-error" role="alert">{candidateError}</p>}</Panel>}
     <div className="cv-detail-layout cv-file-layout"><Panel id="cv-editor" title="CV source" className="cv-editor-panel"><div className="cv-source-meta"><span>Markdown editor</span><span>{text.length.toLocaleString()} characters</span></div><label className="sr-only" htmlFor="cv-source">CV source (Markdown)</label><textarea id="cv-source" className="cv-source-editor" value={text} onChange={event => setText(event.target.value)} aria-describedby="cv-editor-guidance" spellCheck="false" disabled={doc.reviewState === 'unparsed'} /><p id="cv-editor-guidance" className="muted">Use headings, bold text, and bullet lists to make the source easier to review. The original uploaded file is unchanged.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="form-actions"><Action onClick={() => void save()} primary disabled={!dirty || busy || doc.reviewState === 'unparsed'}>{busy ? 'Saving' : 'Save changes'}</Action>{doc.reviewState === 'pending' && <Action secondary disabled={dirty || busy} onClick={() => void review()}>Mark as reviewed</Action>}</div></Panel><Panel id="cv-preview" title="Live preview" className="cv-preview-panel"><div className="cv-preview-meta"><span className={`pill ${doc.reviewState === 'reviewed' ? 'pill-positive' : 'pill-warning'}`}>{reviewLabel}</span><span className="meta">{dirty ? 'Unsaved changes' : doc.apiBacked ? 'Saved to resume service' : 'Saved locally'}</span></div><MarkdownPreview text={text} /><p className="muted">Preview uses the current CV source. Export becomes available after review.</p></Panel><Panel id="cv-enrichment" title="CV enrichment"><p className="muted">When requested, your reviewed CV text is sent to OpenAI. This data leaves your machine under OpenAI&apos;s terms. No API key or CLI is used or exposed by this action.</p>{doc.reviewState !== 'reviewed' && <p className="muted">Mark this CV version as reviewed before requesting enrichment.</p>}{enrichmentJob?.status === 'pending' && <p className="muted" role="status">Enrichment request is pending. You can cancel it before processing begins.</p>}{enrichmentJob?.status === 'cancelled' && <p className="muted" role="status">Enrichment request was cancelled.</p>}{enrichmentError && <p className="form-error" role="alert">{enrichmentError}</p>}<div className="form-actions">{!enrichmentJob && <Action primary onClick={() => void createEnrichment()} disabled={doc.reviewState !== 'reviewed' || !doc.apiBacked || dirty || enrichmentBusy}>{enrichmentBusy ? 'Requesting' : 'Request enrichment'}</Action>}{enrichmentJob?.status === 'pending' && <Action secondary onClick={() => void cancelEnrichment()} disabled={enrichmentBusy}>{enrichmentBusy ? 'Cancelling' : 'Cancel request'}</Action>}</div></Panel><Panel id="cv-local-import" title="Local CLI import"><p className="muted">Issue a short-lived manifest for this reviewed CV, then use your local CLI independently. The manifest contains no CV text, paths, or secrets. Paste only its validated JSON result here; imported suggestions always need review.</p>{!localManifest && !localArtifact && <div className="form-actions"><Action primary onClick={() => void issueLocalManifest()} disabled={doc.reviewState !== 'reviewed' || !doc.apiBacked || dirty || localBusy}>{localBusy ? 'Issuing manifest' : 'Issue local-import manifest'}</Action></div>}{localManifest && <><p className="muted" role="status">Manifest issued. It expires {new Date(localManifest.expiresAt).toLocaleTimeString()}. It can be imported once.</p><p className="muted">Pinned provider: Codex. The disclosed command uses fixed argv only: <code>{createLocalCliTemplate(localManifest).command}</code>. It does not run from Lokr and accepts no secrets, paths, prompts, or shell interpolation.</p><div className="form-actions"><Action onClick={() => void copyLocalManifest()}><Clipboard size={16} />Copy manifest</Action><Action onClick={() => void copyLocalCliInstructions()}><Clipboard size={16} />Copy CLI instructions</Action><Action secondary onClick={downloadLocalManifest}><Download size={16} />Download manifest</Action></div><label className="form-field">Validated local CLI JSON result<textarea value={localResult} onChange={event => setLocalResult(event.target.value)} placeholder="Paste the local CLI JSON result" spellCheck="false" /></label><Action primary onClick={() => void importLocalResult()} disabled={!localResult.trim() || localBusy}>{localBusy ? 'Importing result' : 'Import local result'}</Action></>}{localArtifact && <Alert className="status-alert"><CircleAlert size={16} aria-hidden="true" /><AlertDescription>Local artifact imported {date(localArtifact.importedAt)}. Status: <strong>Needs review</strong>. No suggestion has been applied to this CV.</AlertDescription></Alert>}{localError && <p className="form-error" role="alert">{localError}</p>}</Panel><Panel id="cv-imported-suggestions" title="Imported suggestions">{!artifactsLoaded && <p className="muted" role="status">Loading imported suggestions.</p>}{artifactError && <p className="form-error" role="alert">{artifactError}</p>}{artifactsLoaded && !artifacts.length && <p className="muted">No local CLI suggestions have been imported for this CV version.</p>}{artifacts.map(artifact => <article className="imported-artifact" key={artifact.id}><div className="imported-artifact-meta"><span className={`pill ${artifact.reviewStatus === 'reviewed' ? 'pill-positive' : 'pill-warning'}`}>{artifact.reviewStatus === 'reviewed' ? 'Reviewed' : 'Needs review'}</span><span className="meta">Imported {date(artifact.importedAt)} · {artifact.provenance.provider}{artifact.provenance.model ? ` · ${artifact.provenance.model}` : ''}{artifact.provenance.cliVersion ? ` · CLI ${artifact.provenance.cliVersion}` : ''}</span></div><p className="preview-copy">{artifact.summary}</p><p className="muted">Provenance: local import. This artifact is tied to revision {artifact.revision}; it does not modify parsed text, edited text, or the original upload.</p><div className="imported-suggestions">{artifact.suggestions.map((suggestion, index) => <div className="imported-suggestion" key={`${artifact.id}-${index}`}><p><strong>Source:</strong> {suggestion.sourceText}</p><p><strong>Suggestion:</strong> {suggestion.text}</p>{artifact.reviewStatus === 'needs_review' && <div className="suggestion-actions"><Action onClick={() => void reviewArtifact(artifact, 'accept')} disabled={reviewingArtifactId !== null}><Check size={15} />Accept</Action><Action onClick={() => void reviewArtifact(artifact, 'reject')} disabled={reviewingArtifactId !== null}><X size={15} />Reject</Action></div>}</div>)}</div></article>)}</Panel></div></>;
 }
 function ResumeTemplatePreview({ markdown }: { markdown: string }) {

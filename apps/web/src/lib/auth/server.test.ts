@@ -29,7 +29,7 @@ describe('authentication origin and input validation', () => {
 
   it('rejects malformed and oversized setup input', async () => {
     vi.stubEnv('APP_BASE_URL', 'https://lokr.example');
-    for (const body of ['{}', '{', JSON.stringify({ password: 'short' }), JSON.stringify({ password: 'a'.repeat(9000) })]) {
+    for (const body of ['{}', '{', JSON.stringify({ password: 'a'.repeat(7) }), JSON.stringify({ password: 'a'.repeat(1025) }), JSON.stringify({ password: 'a'.repeat(9000) })]) {
       const result = await authSetup(new Request('https://lokr.example/api', { method: 'POST', headers: { origin: 'https://lokr.example', 'content-type': 'application/json' }, body }));
       expect(result.status).toBe(400);
     }

@@ -5,6 +5,7 @@ import { getDatabase, resumeAuditEvents, resumeExtractionJobs, resumeFiles, resu
 import { MAX_MANUAL_RETRIES } from '@lokr/core/resumes/extraction-job';
 
 import { MAX_UPLOAD_BYTES, type PaginationQuery } from '../api-contract/common';
+import { uploadVersionMetadataSchema } from '../api-contract/resumes';
 import { ResumeError, checksum, createOpaqueId, createRevision } from './backend';
 import { mapResumeSummary, mapResumeVersion } from './mapper';
 import type { OwnerContext, ResumeRepository } from './repository';
@@ -61,7 +62,7 @@ export class PostgresResumeRepository implements ResumeRepository {
     return { data: summaries, page: { nextCursor: rows.length > query.limit ? cursorForOffset(offset + query.limit) : null, limit: query.limit } };
   }
 
-  async upload(owner: OwnerContext, resumeId: string, metadata: UploadVersionMetadata, bytes: Uint8Array): Promise<ResumeVersionDetail> {
+  async upload(owner: OwnerContext, resumeId: string, metadata: UploadVersionMetadata, bytes: Uint8Array, source?: { versionId: string; revision: string }): Promise<ResumeVersionDetail> {
     this.validateFile(metadata, bytes);
     const fileChecksum = checksum(bytes);
     const [parent] = await getDatabase()
@@ -87,6 +88,12 @@ export class PostgresResumeRepository implements ResumeRepository {
           .where(and(eq(resumes.id, resumeId), eq(resumes.ownerId, owner.ownerId), isNull(resumes.archivedAt)))
           .for('update');
         if (!parent) throw new ResumeError('not_found');
+        if (source) {
+          const [original] = await transaction.select({ revision: resumeVersions.revision, extractionStatus: resumeVersions.extractionStatus })
+            .from(resumeVersions).where(and(eq(resumeVersions.id, source.versionId), eq(resumeVersions.resumeId, resumeId))).for('update');
+          if (!original) throw new ResumeError('not_found');
+          if (original.revision !== source.revision || original.extractionStatus !== 'ready') throw new ResumeError('conflict');
+        }
         const [latest] = await transaction.select({ version: resumeVersions.version })
           .from(resumeVersions).where(eq(resumeVersions.resumeId, resumeId)).orderBy(desc(resumeVersions.version)).limit(1);
         const time = now();
@@ -103,6 +110,27 @@ export class PostgresResumeRepository implements ResumeRepository {
       await this.storage.remove(storageKey).catch(() => undefined);
       throw error;
     }
+  }
+
+  async reprocess(owner: OwnerContext, resumeId: string, versionId: string, expectedRevision: string): Promise<ResumeVersionDetail> {
+    const [source] = await getDatabase()
+      .select({ revision: resumeVersions.revision, extractionStatus: resumeVersions.extractionStatus, filename: resumeFiles.filename, mimeType: resumeFiles.mimeType, byteSize: resumeFiles.byteSize, checksum: resumeFiles.checksum, storageKey: resumeFiles.storageKey })
+      .from(resumeVersions)
+      .innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id))
+      .innerJoin(resumeFiles, eq(resumeFiles.versionId, resumeVersions.id))
+      .where(and(eq(resumeVersions.id, versionId), eq(resumeVersions.resumeId, resumeId), eq(resumes.ownerId, owner.ownerId), isNull(resumes.archivedAt)));
+    if (!source) throw new ResumeError('not_found');
+    if (source.revision !== expectedRevision || source.extractionStatus !== 'ready') throw new ResumeError('conflict');
+    const metadata = uploadVersionMetadataSchema.safeParse({ filename: source.filename, mimeType: source.mimeType, byteSize: Number(source.byteSize) });
+    if (!metadata.success) throw new ResumeError('extraction_unavailable');
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.storage.read(source.storageKey);
+    } catch {
+      throw new ResumeError('extraction_unavailable');
+    }
+    if (checksum(bytes) !== source.checksum) throw new ResumeError('extraction_unavailable');
+    return this.upload(owner, resumeId, metadata.data, bytes, { versionId, revision: expectedRevision });
   }
 
   async listVersions(owner: OwnerContext, resumeId: string): Promise<ResumeVersionDetail[]> {

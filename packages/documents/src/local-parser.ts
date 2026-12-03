@@ -1,4 +1,3 @@
-import { PDFParse } from 'pdf-parse';
 import { SaxesParser } from 'saxes';
 import { fromBufferPromise, type Entry, type ZipFile } from 'yauzl';
 
@@ -10,6 +9,7 @@ import {
 } from './contracts.js';
 import { normalizeExtractedText } from './normalize.js';
 import { PdfJsStructuralInspector, type PdfStructuralInspector } from './pdf-structural-inspector.js';
+import { extractStructuredPdfText } from './pdf-text.js';
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 const utf8Encoder = new TextEncoder();
@@ -139,30 +139,6 @@ function extractDocxText(xml: string): string {
   return paragraphs.join('\n\n');
 }
 
-async function extractPdfText(bytes: Uint8Array): Promise<string> {
-  const parser = new PDFParse({
-    data: bytes,
-    disableAutoFetch: true,
-    disableRange: true,
-    disableStream: true,
-    isEvalSupported: false,
-    isImageDecoderSupported: false,
-    isOffscreenCanvasSupported: false,
-    stopAtErrors: true,
-    useWasm: false,
-    useWorkerFetch: false,
-  });
-
-  try {
-    const info = await parser.getInfo();
-    if (info.info?.EncryptFilter) throw new Error('Encrypted PDFs are not supported');
-    const text = await parser.getText();
-    return text.pages.map(function pageText(page) { return page.text; }).join('\n\n');
-  } finally {
-    await parser.destroy();
-  }
-}
-
 async function extractDocxTextFromArchive(bytes: Uint8Array): Promise<string> {
   const zip = await fromBufferPromise(Buffer.from(bytes), {
     decodeStrings: true,
@@ -235,7 +211,7 @@ export class SafeLocalDocumentParser implements LocalDocumentParser {
 
   private extractorFor(mimeType: string, bytes: Uint8Array): PdfTextExtractor | DocxTextExtractor | undefined {
     if (mimeType === 'application/pdf' && hasPrefix(bytes, pdfHeader)) {
-      return this.extractors.pdf === undefined ? extractPdfText : this.extractors.pdf ?? undefined;
+      return this.extractors.pdf === undefined ? extractStructuredPdfText : this.extractors.pdf ?? undefined;
     }
     if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' && hasPrefix(bytes, docxHeader)) {
       return this.extractors.docx === undefined ? extractDocxTextFromArchive : this.extractors.docx ?? undefined;

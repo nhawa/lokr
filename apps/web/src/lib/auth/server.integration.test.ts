@@ -19,7 +19,7 @@ const schema = `lokr_auth_test_${randomUUID().replaceAll('-', '')}`;
 let admin: DatabaseConnection;
 let connection: DatabaseConnection;
 const origin = 'https://lokr.example';
-const password = 'a strong test password';
+const password = 'test1234';
 
 function post(body: object, cookie?: string): Request {
   return new Request(`${origin}/api/auth`, {

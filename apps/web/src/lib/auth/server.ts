@@ -106,7 +106,7 @@ export async function authStatus(request: Request): Promise<Response> {
 export async function authSetup(request: Request): Promise<Response> {
   if (!isTrustedOrigin(request)) return response({ error: 'Untrusted origin.' }, 403);
   const password = await passwordFromRequest(request);
-  if (!password || Buffer.byteLength(password, 'utf8') < 12) return response({ error: 'Password must be at least 12 bytes and at most 1024 bytes.' }, 400);
+  if (!password || Buffer.byteLength(password, 'utf8') < 8) return response({ error: 'Password must be at least 8 bytes and at most 1024 bytes.' }, 400);
   try {
     const salt = randomBytes(16).toString('hex');
     const ownerId = `owner_${randomUUID().replaceAll('-', '')}`;

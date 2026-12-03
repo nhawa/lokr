@@ -51,7 +51,7 @@ export default function AuthGate() {
         setError(state === 'login' && (response.status === 401 || response.status === 403)
           ? 'Unable to sign in. Check your password and try again.'
           : state === 'setup' && response.status === 400
-            ? 'Password must be between 12 and 1,024 UTF-8 bytes. Choose another password and try again.'
+            ? 'Password must be between 8 and 1,024 UTF-8 bytes. Choose another password and try again.'
             : state === 'setup' && response.status === 503
               ? 'Setup is temporarily unavailable while existing work finishes. Wait a moment and try again.'
               : 'The request could not be completed. Please try again.');
@@ -90,7 +90,7 @@ export default function AuthGate() {
       <button className="action action-primary" type="button" onClick={checkStatus}><span>Try again</span></button>
     </> : <>
       <h1 id="auth-title">{state === 'setup' ? 'Set up your workspace' : 'Sign in to Lokr'}</h1>
-      <p>{state === 'setup' ? 'Create a password of 12–1,024 UTF-8 bytes to protect your personal workspace. Keep it somewhere safe.' : 'Enter your password to open your workspace.'}</p>
+      <p>{state === 'setup' ? 'Create a password of 8–1,024 UTF-8 bytes to protect your personal workspace. A longer, unique password is safer. Keep it somewhere safe.' : 'Enter your password to open your workspace.'}</p>
       <form onSubmit={submit}>
         <label className="form-field">Password<input name="password" type="password" autoComplete={state === 'setup' ? 'new-password' : 'current-password'} required /></label>
         {state === 'setup' && <label className="form-field">Confirm password<input name="confirmation" type="password" autoComplete="new-password" required /></label>}
