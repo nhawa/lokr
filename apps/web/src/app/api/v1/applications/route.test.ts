@@ -1,0 +1,52 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const repository = { list: vi.fn(), create: vi.fn(), get: vi.fn(), update: vi.fn() };
+vi.mock('../../../../lib/applications/backend', () => ({ getApplicationRepository: () => repository }));
+vi.mock('../../../../lib/auth/server', () => ({
+  authenticateRequest: async (request: Request) => request.headers.get('cookie') === 'session=valid' ? { ownerId: 'owner-1' } : null,
+  isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
+}));
+import { GET, POST } from './route';
+import { GET as detail, PATCH } from './[applicationId]/route';
+
+const input = { jobId: 'job-12345678', resumeVersionId: 'version-12345678' };
+const application = { id: 'application-12345678', ...input, status: 'saved', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'CV', version: 1 } };
+const context = { params: Promise.resolve({ applicationId: application.id }) };
+function request(method: string, body?: unknown, headers: Record<string, string> = {}) {
+  return new Request('http://localhost/api/v1/applications', { method, headers: { cookie: 'session=valid', origin: 'http://localhost', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+beforeEach(() => vi.resetAllMocks());
+
+describe('applications API', () => {
+  it('uses session ownership for collection and creation', async () => {
+    repository.list.mockResolvedValue([application]);
+    repository.create.mockResolvedValueOnce(application).mockResolvedValueOnce(null);
+    expect(await (await GET(request('GET'))).json()).toEqual({ data: [application] });
+    expect(repository.list).toHaveBeenCalledWith('owner-1');
+    const response = await POST(request('POST', input));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(application);
+    expect(repository.create).toHaveBeenCalledWith('owner-1', expect.any(String), input);
+    expect((await POST(request('POST', input))).status).toBe(404);
+  });
+  it('validates requests and requires authentication and same origin', async () => {
+    for (const body of [{ ...input, ownerId: 'other' }, { ...input, jobId: 'x' }, {}]) expect((await POST(request('POST', body))).status).toBe(400);
+    for (const body of [{}, { status: 'unknown' }, { note: '  ' }, { note: 'bad\0note' }, { note: 'x'.repeat(10001) }, { status: 'saved', ownerId: 'other' }]) expect((await PATCH(request('PATCH', body), context)).status).toBe(400);
+    expect((await GET(request('GET', undefined, { cookie: '' }))).status).toBe(401);
+    expect((await POST(request('POST', input, { origin: 'https://attacker.example' }))).status).toBe(403);
+    expect((await PATCH(request('PATCH', { status: 'applied' }, { origin: 'https://attacker.example' }), context)).status).toBe(403);
+    expect(repository.create).not.toHaveBeenCalled();
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+  it('returns owned detail and updates, hiding missing or foreign applications', async () => {
+    repository.get.mockResolvedValueOnce({ ...application, events: [] }).mockResolvedValueOnce(null);
+    repository.update.mockResolvedValueOnce({ ...application, status: 'applied' }).mockResolvedValueOnce(null);
+    expect(await (await detail(request('GET'), context)).json()).toEqual({ ...application, events: [] });
+    expect(repository.get).toHaveBeenCalledWith('owner-1', application.id);
+    expect((await detail(request('GET'), context)).status).toBe(404);
+    expect((await PATCH(request('PATCH', { status: 'applied', note: ' contacted ' }), context)).status).toBe(200);
+    expect(repository.update).toHaveBeenCalledWith('owner-1', application.id, { status: 'applied', note: 'contacted' });
+    expect((await PATCH(request('PATCH', { note: 'note' }), context)).status).toBe(404);
+    expect((await detail(request('GET'), { params: Promise.resolve({ applicationId: 'x' }) })).status).toBe(404);
+  });
+});

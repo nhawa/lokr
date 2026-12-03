@@ -102,6 +102,32 @@ export const resumeVersions = pgTable(
   ],
 );
 
+export const applications = pgTable('applications', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull(),
+  jobId: text('job_id').notNull().references(() => jobs.id),
+  resumeVersionId: text('resume_version_id').notNull().references(() => resumeVersions.id),
+  status: text('status').notNull().default('saved'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('applications_owner_updated_idx').on(table.ownerId, desc(table.updatedAt)),
+  check('applications_status_check', sql`${table.status} IN ('saved', 'applied', 'screening', 'interview', 'offer', 'rejected', 'withdrawn')`),
+]);
+
+export const applicationEvents = pgTable('application_events', {
+  id: text('id').primaryKey(),
+  applicationId: text('application_id').notNull().references(() => applications.id),
+  type: text('type').notNull(),
+  oldStatus: text('old_status'),
+  newStatus: text('new_status'),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, (table) => [
+  index('application_events_application_created_idx').on(table.applicationId, table.createdAt, table.id),
+  check('application_events_shape_check', sql`(${table.type} = 'created' AND ${table.oldStatus} IS NULL AND ${table.newStatus} IS NOT NULL AND ${table.newStatus} = 'saved' AND ${table.note} IS NULL) OR (${table.type} = 'status_changed' AND ${table.oldStatus} IS NOT NULL AND ${table.newStatus} IS NOT NULL AND ${table.oldStatus} IN ('saved', 'applied', 'screening', 'interview', 'offer', 'rejected', 'withdrawn') AND ${table.newStatus} IN ('saved', 'applied', 'screening', 'interview', 'offer', 'rejected', 'withdrawn') AND ${table.note} IS NULL) OR (${table.type} = 'note' AND ${table.oldStatus} IS NULL AND ${table.newStatus} IS NULL AND ${table.note} IS NOT NULL)`),
+]);
+
 export const resumeFiles = pgTable(
   'resume_files',
   {

@@ -4,27 +4,18 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
 });
 
-test('pipeline, search, sorting and stage updates use the sample dataset', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.type() === 'assert') errors.push(m.text()); });
+test('dashboard counts and filters persisted applications', async ({ page }) => {
+  const items = Array.from({ length: 6 }, (_, index) => ({ id: `app-${index}`, status: index < 5 ? 'interview' : 'saved', updatedAt: '2026-01-01T00:00:00.000Z', job: { title: `Role ${index}`, company: 'Example' }, resume: { label: 'Synthetic CV', version: 1 } }));
+  await page.route('**/api/v1/applications', route => route.fulfill({ json: { data: items } }));
   await page.goto('/');
-  await expect(page.locator('h1')).toHaveText('Overview');
-  await expect(page.locator('#dashboard-applications tbody tr')).toHaveCount(5);
-  await page.getByRole('button', { name: 'Offer: 0 applications' }).click();
-  await expect(page.getByText('No applications match this filter.')).toBeVisible();
-  await page.getByRole('button', { name: 'Reset filter' }).click();
-  await page.getByLabel('Search role or company').fill('Infrastructure');
-  await expect(page.locator('#dashboard-applications tbody tr')).toHaveCount(1);
-  await page.getByLabel('Search role or company').fill('');
-  await page.getByLabel('Application order', { exact: true }).selectOption('oldest');
-  await expect(page.locator('tbody tr').first()).toContainText('Process Room');
-  await page.goto('/#/lamaran/A01');
-  await page.getByLabel('New application stage').selectOption('applied');
-  await page.getByRole('button', { name: 'Save stage' }).click();
-  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Saved: 3 applications' })).toBeVisible();
-  expect(errors).toEqual([]);
+  await expect(page.locator('#dashboard-pipeline')).toContainText('Interview');
+  await expect(page.getByRole('button', { name: 'Interview 5' })).toBeVisible();
+  await expect(page.locator('#dashboard-recent-applications a.list-item')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Saved 1' }).click();
+  await expect(page.locator('#dashboard-recent-applications a.list-item')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: /Role 5/ })).toHaveAttribute('href', '#/applications/app-5');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Interview 5' })).toBeVisible();
 });
 
 test('add job accepts a URL and manual details', async ({ page }) => {
@@ -43,7 +34,7 @@ test('views, document review, notes and keyboard dismissal', async ({ page }) =>
   await page.getByRole('button', { name: 'Mark as reviewed' }).click();
   await expect(page.getByText('Reviewed', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
-  await expect(page.locator('#dashboard-tasks .meta')).toHaveText('2 tasks');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   await page.goto('/#/wawancara/A05');
   await page.getByLabel('Preparation notes').fill('Ask about service observability.');
   await page.getByRole('button', { name: 'Save note' }).click();
@@ -222,7 +213,7 @@ test('saved jobs search filters persisted jobs without showing sample applicatio
 
 test('applications use an expandable grouped list instead of a horizontal board', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/#/applications');
+  await page.goto('/#/sample-applications');
   const grouped = page.getByRole('region', { name: /applications grouped by stage/i });
   await expect(grouped).toBeVisible();
   await expect(page.getByRole('button', { name: /collapse interview applications, 2 total/i })).toBeVisible();
@@ -248,16 +239,20 @@ test('uploads reject disguised content and keep real files unparsed', async ({ p
   await expect(page.locator('#document-detail')).toContainText('Text has not been extracted');
 });
 
-test('empty, loading and block error states retain their frames', async ({ page }) => {
-  await page.goto('/?fixture=empty');
-  await expect(page.getByText('No saved jobs yet.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Saved: 0 applications' })).toBeVisible();
-  await page.goto('/?fixture=loading&block=applications');
-  await expect(page.locator('#dashboard-applications .skeleton')).toHaveCount(5);
-  await page.goto('/?fixture=error&block=applications');
-  await expect(page.locator('#dashboard-applications')).toContainText('Data could not be loaded.');
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.locator('#dashboard-applications tbody tr')).toHaveCount(5);
+test('dashboard handles empty, loading and error states', async ({ page }) => {
+  const { promise: pending, resolve: release } = Promise.withResolvers<void>();
+  let requests = 0;
+  await page.route('**/api/v1/applications', async route => {
+    if (++requests === 1) { await pending; return route.fulfill({ status: 503 }); }
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('status').filter({ hasText: 'Loading dashboard' })).toBeVisible();
+  release();
+  await expect(page.getByRole('alert').filter({ hasText: 'Applications could not be loaded' })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('No applications yet. Create one from a saved job.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Saved 0' })).toBeVisible();
 });
 
 test('fonts, responsive geometry, hit targets and reduced motion', async ({ page }) => {
@@ -278,9 +273,7 @@ test('fonts, responsive geometry, hit targets and reduced motion', async ({ page
   await page.keyboard.press('Escape');
   await expect(page.getByLabel('Open menu')).toBeFocused();
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('button', { name: 'Saved: 3 applications' }).click();
-  await expect(page.locator('tbody tr')).toHaveCount(3);
-  expect(await page.getByRole('button', { name: 'Saved: 3 applications' }).getAttribute('aria-pressed')).toBe('true');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
 
 test('primary button foreground stays readable over its dark background', async ({ page }) => {

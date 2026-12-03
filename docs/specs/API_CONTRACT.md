@@ -42,6 +42,14 @@ Jobs are saved opportunities, distinct from applications. `GET /api/v1/jobs` ret
 
 Title and company are required nonempty strings; description and source URL default to empty strings when omitted. Source URLs, when present, must use HTTP or HTTPS without credentials. Unknown fields are rejected. Mutations require the authenticated owner and a trusted origin.
 
+## Applications v1
+
+Applications are distinct from saved jobs. `GET /api/v1/applications` returns `{ "data": [Application] }`. `POST /api/v1/applications` accepts `{ "jobId", "resumeVersionId" }` and creates an application with status `saved` (201). Both references must belong to the authenticated owner and the job and resume must not be archived; missing or unowned references return 404.
+
+`GET /api/v1/applications/{id}` returns an Application with an `events` array. `PATCH /api/v1/applications/{id}` accepts `{ "status"?, "note"? }` and returns the updated Application. At least one field is required; notes must be nonempty, at most 10,000 characters, and contain no null characters. Unknown fields are rejected. Missing or unowned applications return 404. Mutations require a trusted origin.
+
+An Application contains `id`, `jobId`, `resumeVersionId`, `status`, `createdAt`, `updatedAt`, `job: { title, company }`, and `resume: { label, version }`. Status is one of `saved`, `applied`, `screening`, `interview`, `offer`, `rejected`, or `withdrawn`. Timestamps are ISO 8601 UTC. An event contains `id`, `type`, `oldStatus`, `newStatus`, `note`, and `createdAt`; the status and note fields are nullable. Creation adds a `created` event, actual status changes add a `status_changed` event, and each note adds a `note` event. Status updates and their events are atomic. Archiving a linked job does not remove its applications or history.
+
 ## CV/Resume v1
 
 | Method | Path | Request | Response |

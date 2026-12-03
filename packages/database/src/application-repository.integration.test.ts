@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ApplicationRepository } from './application-repository';
+import { createDatabaseConnection, type DatabaseConnection } from './client';
+import { applyMigrations } from './migration';
+
+const url = process.env.LOKR_TEST_DATABASE_URL;
+const isTestDatabase = (() => { try { return Boolean(url && new URL(url).pathname.includes('lokr_test')); } catch { return false; } })();
+const schema = `lokr_applications_test_${randomUUID().replaceAll('-', '')}`;
+let connection: DatabaseConnection;
+
+describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
+  beforeAll(async () => {
+    connection = createDatabaseConnection(url!);
+    await connection.sql.unsafe(`CREATE SCHEMA "${schema}"`);
+    await connection.sql.unsafe(`SET search_path TO "${schema}", public`);
+    await applyMigrations(connection);
+    await connection.sql`INSERT INTO jobs (id, owner_id, title, company_name) VALUES ('job-00000001', 'owner-a', 'Engineer', 'Example'), ('job-00000002', 'owner-b', 'Other', 'Other')`;
+    await connection.sql`INSERT INTO resumes (id, owner_id, label) VALUES ('resume-000001', 'owner-a', 'Synthetic CV'), ('resume-000002', 'owner-b', 'Other CV')`;
+    await connection.sql`INSERT INTO resume_versions (id, resume_id, version, extraction_status, review_status, revision) VALUES ('version-000001', 'resume-000001', 1, 'queued', 'not_ready', 'rev-00000001'), ('version-000002', 'resume-000002', 1, 'queued', 'not_ready', 'rev-00000002')`;
+  });
+  afterAll(async () => {
+    if (connection) { await connection.sql.unsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await connection.close(); }
+  });
+  it('persists owned applications, history and archived job references', async () => {
+    const repository = new ApplicationRepository(connection.db);
+    const input = { jobId: 'job-00000001', resumeVersionId: 'version-000001' };
+    expect(await repository.create('owner-a', 'application-bad1', { ...input, jobId: 'job-00000002' })).toBeNull();
+    expect(await repository.create('owner-a', 'application-bad2', { ...input, resumeVersionId: 'version-000002' })).toBeNull();
+    expect(await repository.create('owner-a', 'application-0001', input)).toMatchObject({ ...input, status: 'saved', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'Synthetic CV', version: 1 } });
+    expect(await repository.list('owner-b')).toEqual([]);
+    expect(await repository.get('owner-b', 'application-0001')).toBeNull();
+    expect(await repository.update('owner-b', 'application-0001', { status: 'rejected' })).toBeNull();
+    await repository.update('owner-a', 'application-0001', { status: 'applied', note: 'Sent application' });
+    await repository.update('owner-a', 'application-0001', { status: 'applied' });
+    await connection.sql`UPDATE jobs SET archived_at = now() WHERE id = 'job-00000001'`;
+    expect(await repository.create('owner-a', 'application-bad3', input)).toBeNull();
+    await connection.close();
+    connection = createDatabaseConnection(url!);
+    await connection.sql.unsafe(`SET search_path TO "${schema}", public`);
+    const reopened = new ApplicationRepository(connection.db);
+    const detail = await reopened.get('owner-a', 'application-0001');
+    expect(detail?.status).toBe('applied');
+    expect(detail?.events.map(({ type, oldStatus, newStatus, note }) => ({ type, oldStatus, newStatus, note }))).toEqual([
+      { type: 'created', oldStatus: null, newStatus: 'saved', note: null },
+      { type: 'status_changed', oldStatus: 'saved', newStatus: 'applied', note: null },
+      { type: 'note', oldStatus: null, newStatus: null, note: 'Sent application' },
+    ]);
+    expect((await reopened.list('owner-a')).map((item) => item.id)).toEqual(['application-0001']);
+  });
+  it('rolls back status and events together if an event cannot be inserted', async () => {
+    const repository = new ApplicationRepository(connection.db);
+    await connection.sql.unsafe(`CREATE FUNCTION "${schema}".reject_note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.type = 'note' THEN RAISE EXCEPTION 'synthetic failure'; END IF; RETURN NEW; END $$`);
+    await connection.sql.unsafe(`CREATE TRIGGER reject_note BEFORE INSERT ON application_events FOR EACH ROW EXECUTE FUNCTION "${schema}".reject_note()`);
+    try {
+      await expect(repository.update('owner-a', 'application-0001', { status: 'interview', note: 'will fail' })).rejects.toThrow();
+      const detail = await repository.get('owner-a', 'application-0001');
+      expect(detail?.status).toBe('applied');
+      expect(detail?.events.map((event) => event.type)).toEqual(['created', 'status_changed', 'note']);
+    } finally {
+      await connection.sql`DROP TRIGGER reject_note ON application_events`;
+    }
+  });
+  it('serializes concurrent status changes into a continuous history', async () => {
+    const other = createDatabaseConnection(url!);
+    try {
+      await other.sql.unsafe(`SET search_path TO "${schema}", public`);
+      await Promise.all([
+        new ApplicationRepository(connection.db).update('owner-a', 'application-0001', { status: 'screening' }),
+        new ApplicationRepository(other.db).update('owner-a', 'application-0001', { status: 'interview' }),
+      ]);
+      const detail = await new ApplicationRepository(connection.db).get('owner-a', 'application-0001');
+      const changes = detail!.events.filter((event) => event.type === 'status_changed');
+      expect(changes).toHaveLength(3);
+      expect(changes[1]?.oldStatus).toBe('applied');
+      expect(changes[2]?.oldStatus).toBe(changes[1]?.newStatus);
+      expect(detail?.status).toBe(changes[2]?.newStatus);
+    } finally {
+      await other.close();
+    }
+  });
+});

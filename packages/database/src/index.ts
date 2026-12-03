@@ -8,6 +8,8 @@ export { AIConnectionRepository } from './ai-connection-repository';
 export type { AIConnectionSnapshot, SaveAIConnectionSnapshot, WorkerAIConnectionSnapshot } from './ai-connection-repository';
 export { JobRepository } from './job-repository';
 export type { Job, JobInput } from './job-repository';
+export { ApplicationRepository } from './application-repository';
+export type { Application, ApplicationEvent, ApplicationStatus } from './application-repository';
 export { CvEnrichmentJobRepository } from './cv-enrichment-job-repository';
 export type {
   ClaimedCvEnrichmentJob,
