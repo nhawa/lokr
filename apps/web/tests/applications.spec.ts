@@ -73,3 +73,41 @@ test('shows loading, recovers from errors, and handles missing prerequisites', a
   await expect(page.getByText('No CV versions available.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create application' })).toBeDisabled();
 });
+
+test('sets, edits and clears an explicit next action', async ({ page }) => {
+  let nextAction: { text: string; dueAt: string | null } | null = null;
+  const mutations: unknown[] = [];
+  const application = { id: 'app-1', jobId: 'job-1', resumeVersionId: 'version-1', status: 'saved', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'CV', version: 1 }, events: [] };
+  await page.route('**/api/v1/applications/app-1', async route => {
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as { nextAction: typeof nextAction };
+      mutations.push(body);
+      nextAction = body.nextAction;
+    }
+    return route.fulfill({ json: { ...application, nextAction } });
+  });
+  await page.goto('/#/applications/app-1');
+  await page.getByLabel('Next action').fill('Follow up');
+  await page.getByLabel('Due date and time (optional)').fill('2026-01-02T12:30');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => mutations.length).toBe(1);
+  await expect(page.getByLabel('Next action')).toHaveValue('Follow up');
+  await page.reload();
+  await expect(page.getByLabel('Due date and time (optional)')).toHaveValue('2026-01-02T12:30');
+  await page.getByLabel('Next action').fill('Prepare questions');
+  await page.getByLabel('Due date and time (optional)').fill('');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => mutations.length).toBe(2);
+  await expect(page.getByLabel('Next action')).toHaveValue('Prepare questions');
+  await page.getByRole('button', { name: 'Clear next action' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => mutations.length).toBe(3);
+  await expect(page.getByLabel('Next action')).toHaveValue('');
+  await page.reload();
+  await expect(page.getByLabel('Next action')).toHaveValue('');
+  expect(mutations).toEqual([
+    { nextAction: { text: 'Follow up', dueAt: new Date('2026-01-02T12:30').toISOString() } },
+    { nextAction: { text: 'Prepare questions', dueAt: null } },
+    { nextAction: null },
+  ]);
+});

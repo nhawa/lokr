@@ -108,11 +108,14 @@ export const applications = pgTable('applications', {
   jobId: text('job_id').notNull().references(() => jobs.id),
   resumeVersionId: text('resume_version_id').notNull().references(() => resumeVersions.id),
   status: text('status').notNull().default('saved'),
+  nextActionText: text('next_action_text'),
+  nextActionDueAt: timestamp('next_action_due_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('applications_owner_updated_idx').on(table.ownerId, desc(table.updatedAt)),
   check('applications_status_check', sql`${table.status} IN ('saved', 'applied', 'screening', 'interview', 'offer', 'rejected', 'withdrawn')`),
+  check('applications_next_action_check', sql`(${table.nextActionText} IS NULL AND ${table.nextActionDueAt} IS NULL) OR (${table.nextActionText} IS NOT NULL AND length(btrim(${table.nextActionText})) BETWEEN 1 AND 1000)`),
 ]);
 
 export const applicationEvents = pgTable('application_events', {

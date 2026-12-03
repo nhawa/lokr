@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
+  await page.route('**/api/v1/dashboard', route => route.fulfill({ json: { activity: [], tasks: [] } }));
 });
 
 test('dashboard counts and filters persisted applications', async ({ page }) => {
@@ -253,6 +254,34 @@ test('dashboard handles empty, loading and error states', async ({ page }) => {
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('No applications yet. Create one from a saved job.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Saved 0' })).toBeVisible();
+});
+
+test('dashboard loads persisted activity and actions independently and retries failures', async ({ page }) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  let attempts = 0;
+  await page.route('**/api/v1/applications', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/api/v1/dashboard', async route => {
+    if (++attempts === 1) { await promise; return route.fulfill({ status: 503 }); }
+    return route.fulfill({ json: {
+      activity: [{ id: 'event-1', applicationId: 'app-1', type: 'status_changed', oldStatus: 'saved', newStatus: 'applied', note: 'Sent', createdAt: '2026-01-01T12:00:00.000Z', job: { title: 'Engineer', company: 'Example' } }],
+      tasks: [{ applicationId: 'app-1', text: 'Follow up', dueAt: '2026-01-02T12:00:00.000Z', job: { title: 'Engineer', company: 'Example' } }, { applicationId: 'app-2', text: 'Prepare questions', dueAt: null, job: { title: 'Designer', company: 'Other' } }],
+    } });
+  });
+  await page.goto('/');
+  await expect(page.getByText('No applications yet. Create one from a saved job.')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading activity and next actions' })).toBeVisible();
+  resolve();
+  await expect(page.getByRole('alert').filter({ hasText: 'Activity and next actions could not be loaded' })).toBeVisible();
+  await expect(page.getByText('No next actions yet.', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry activity and next actions' }).press('Enter');
+  const tasks = page.locator('#dashboard-tasks');
+  await expect(tasks.locator('a')).toHaveCount(2);
+  await expect(tasks.locator('a').first()).toContainText('Follow up');
+  await expect(tasks.locator('time')).toHaveAttribute('datetime', '2026-01-02T12:00:00.000Z');
+  await expect(tasks.locator('a').last()).toContainText('No due date');
+  await expect(tasks.locator('a').first()).toHaveAttribute('href', '#/applications/app-1');
+  await expect(page.locator('#dashboard-activity')).toContainText('Saved → Applied');
+  await expect(page.locator('#dashboard-activity')).toContainText('Sent');
 });
 
 test('fonts, responsive geometry, hit targets and reduced motion', async ({ page }) => {

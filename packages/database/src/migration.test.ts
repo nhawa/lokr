@@ -38,7 +38,8 @@ describe('applyMigrations', () => {
       "SELECT id FROM _lokr_migrations WHERE id = '010_parser_request_id'",
       "SELECT id FROM _lokr_migrations WHERE id = '011_jobs'",
       "SELECT id FROM _lokr_migrations WHERE id = '012_applications'",
+      "SELECT id FROM _lokr_migrations WHERE id = '013_application_next_action'",
     ]);
-    expect(transaction.unsafe).toHaveBeenCalledTimes(14);
+    expect(transaction.unsafe).toHaveBeenCalledTimes(15);
   });
 });

@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from './client';
 import { applicationEvents, applications, jobs, resumes, resumeVersions } from './schema';
 
 export type ApplicationStatus = 'saved' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'withdrawn';
-export type Application = { id: string; jobId: string; resumeVersionId: string; status: ApplicationStatus; createdAt: string; updatedAt: string; job: { title: string; company: string }; resume: { label: string; version: number } };
+export type Application = { id: string; jobId: string; resumeVersionId: string; status: ApplicationStatus; nextAction: { text: string; dueAt: string | null } | null; createdAt: string; updatedAt: string; job: { title: string; company: string }; resume: { label: string; version: number } };
 export type ApplicationEvent = { id: string; type: string; oldStatus: string | null; newStatus: string | null; note: string | null; createdAt: string };
 
-const fields = { id: applications.id, jobId: applications.jobId, resumeVersionId: applications.resumeVersionId, status: applications.status, createdAt: applications.createdAt, updatedAt: applications.updatedAt, job: { title: jobs.title, company: jobs.company }, resume: { label: resumes.label, version: resumeVersions.version } };
-function serialize(row: { id: string; jobId: string; resumeVersionId: string; status: string; createdAt: Date; updatedAt: Date; job: { title: string; company: string }; resume: { label: string; version: number } }): Application {
-  return { ...row, status: row.status as ApplicationStatus, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+const fields = { id: applications.id, jobId: applications.jobId, resumeVersionId: applications.resumeVersionId, status: applications.status, nextActionText: applications.nextActionText, nextActionDueAt: applications.nextActionDueAt, createdAt: applications.createdAt, updatedAt: applications.updatedAt, job: { title: jobs.title, company: jobs.company }, resume: { label: resumes.label, version: resumeVersions.version } };
+function serialize(row: { id: string; jobId: string; resumeVersionId: string; status: string; nextActionText: string | null; nextActionDueAt: Date | null; createdAt: Date; updatedAt: Date; job: { title: string; company: string }; resume: { label: string; version: number } }): Application {
+  const { nextActionText, nextActionDueAt, ...application } = row;
+  return { ...application, status: row.status as ApplicationStatus, nextAction: nextActionText === null ? null : { text: nextActionText, dueAt: nextActionDueAt?.toISOString() ?? null }, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
 }
 
 export class ApplicationRepository {
@@ -38,6 +39,20 @@ export class ApplicationRepository {
     return { ...application, events: events.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })) };
   }
 
+  async dashboard(ownerId: string) {
+    const activity = await this.database.select({ id: applicationEvents.id, applicationId: applications.id, type: applicationEvents.type, oldStatus: applicationEvents.oldStatus, newStatus: applicationEvents.newStatus, note: applicationEvents.note, createdAt: applicationEvents.createdAt, job: { title: jobs.title, company: jobs.company } })
+      .from(applicationEvents).innerJoin(applications, eq(applicationEvents.applicationId, applications.id)).innerJoin(jobs, eq(applications.jobId, jobs.id))
+      .where(eq(applications.ownerId, ownerId)).orderBy(desc(applicationEvents.createdAt), desc(applicationEvents.id)).limit(10);
+    const tasks = await this.database.select({ applicationId: applications.id, text: applications.nextActionText, dueAt: applications.nextActionDueAt, job: { title: jobs.title, company: jobs.company } })
+      .from(applications).innerJoin(jobs, eq(applications.jobId, jobs.id))
+      .where(and(eq(applications.ownerId, ownerId), isNotNull(applications.nextActionText)))
+      .orderBy(sql`${applications.nextActionDueAt} ASC NULLS LAST`, asc(applications.id));
+    return {
+      activity: activity.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })),
+      tasks: tasks.map((task) => ({ ...task, text: task.text!, dueAt: task.dueAt?.toISOString() ?? null })),
+    };
+  }
+
   async create(ownerId: string, id: string, input: { jobId: string; resumeVersionId: string }): Promise<Application | null> {
     const created = await this.database.transaction(async (tx) => {
       const [job] = await tx.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.id, input.jobId), eq(jobs.ownerId, ownerId), isNull(jobs.archivedAt))).for('update');
@@ -52,14 +67,14 @@ export class ApplicationRepository {
     return created ? this.find(ownerId, id) : null;
   }
 
-  async update(ownerId: string, id: string, input: { status?: ApplicationStatus; note?: string }): Promise<Application | null> {
+  async update(ownerId: string, id: string, input: { status?: ApplicationStatus; note?: string; nextAction?: { text: string; dueAt: string | null } | null }): Promise<Application | null> {
     const updated = await this.database.transaction(async (tx) => {
       const [current] = await tx.select({ status: applications.status }).from(applications)
         .where(and(eq(applications.ownerId, ownerId), eq(applications.id, id))).for('update');
       if (!current) return false;
       const changed = input.status !== undefined && input.status !== current.status;
-      if (changed || input.note !== undefined) {
-        await tx.update(applications).set({ status: input.status ?? current.status, updatedAt: new Date() }).where(eq(applications.id, id));
+      if (changed || input.note !== undefined || input.nextAction !== undefined) {
+        await tx.update(applications).set({ status: input.status ?? current.status, ...(input.nextAction !== undefined ? { nextActionText: input.nextAction?.text ?? null, nextActionDueAt: input.nextAction?.dueAt ? new Date(input.nextAction.dueAt) : null } : {}), updatedAt: new Date() }).where(and(eq(applications.ownerId, ownerId), eq(applications.id, id)));
         if (changed) await tx.insert(applicationEvents).values({ id: randomUUID(), applicationId: id, type: 'status_changed', oldStatus: current.status, newStatus: input.status });
         if (input.note !== undefined) await tx.insert(applicationEvents).values({ id: randomUUID(), applicationId: id, type: 'note', note: input.note });
       }

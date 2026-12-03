@@ -79,4 +79,36 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
       await other.close();
     }
   });
+  it('persists actions and returns only owned recent activity and ordered tasks', async () => {
+    const repository = new ApplicationRepository(connection.db);
+    await connection.sql`INSERT INTO jobs (id, owner_id, title, company_name) VALUES ('job-00000003', 'owner-a', 'Designer', 'Another')`;
+    const second = { jobId: 'job-00000003', resumeVersionId: 'version-000001' };
+    const foreign = { jobId: 'job-00000002', resumeVersionId: 'version-000002' };
+    expect((await repository.get('owner-a', 'application-0001'))?.nextAction).toBeNull();
+    await repository.create('owner-a', 'application-0002', second);
+    await repository.create('owner-b', 'application-0003', foreign);
+    await repository.update('owner-a', 'application-0001', { nextAction: { text: 'Undated', dueAt: null } });
+    await repository.update('owner-a', 'application-0002', { nextAction: { text: 'Dated', dueAt: '2026-02-01T12:00:00Z' } });
+    await repository.update('owner-b', 'application-0003', { nextAction: { text: 'Private', dueAt: '2026-01-01T00:00:00Z' }, note: 'Private event' });
+    expect(await repository.update('owner-b', 'application-0001', { nextAction: null })).toBeNull();
+    for (let index = 0; index < 12; index++) await repository.update('owner-a', 'application-0002', { note: `Event ${index}` });
+    const result = await repository.dashboard('owner-a');
+    expect(result.tasks).toEqual([
+      { applicationId: 'application-0002', text: 'Dated', dueAt: '2026-02-01T12:00:00.000Z', job: { title: 'Designer', company: 'Another' } },
+      { applicationId: 'application-0001', text: 'Undated', dueAt: null, job: { title: 'Engineer', company: 'Example' } },
+    ]);
+    expect(result.activity.map((event) => event.note)).toEqual(Array.from({ length: 10 }, (_, index) => `Event ${11 - index}`));
+    expect(result.activity.every((event) => event.applicationId === 'application-0002')).toBe(true);
+    expect((await repository.dashboard('owner-b')).tasks.map((task) => task.text)).toEqual(['Private']);
+    await connection.close();
+    connection = createDatabaseConnection(url!);
+    await connection.sql.unsafe(`SET search_path TO "${schema}", public`);
+    const reopened = new ApplicationRepository(connection.db);
+    expect((await reopened.get('owner-a', 'application-0002'))?.nextAction).toEqual({ text: 'Dated', dueAt: '2026-02-01T12:00:00.000Z' });
+    await reopened.update('owner-a', 'application-0002', { nextAction: { text: 'Revised', dueAt: null } });
+    expect((await reopened.get('owner-a', 'application-0002'))?.nextAction).toEqual({ text: 'Revised', dueAt: null });
+    await reopened.update('owner-a', 'application-0002', { nextAction: null });
+    expect((await reopened.get('owner-a', 'application-0002'))?.nextAction).toBeNull();
+    expect((await reopened.dashboard('owner-a')).tasks.map((task) => task.applicationId)).toEqual(['application-0001']);
+  });
 });

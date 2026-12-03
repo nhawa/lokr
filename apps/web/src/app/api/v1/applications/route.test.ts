@@ -10,7 +10,7 @@ import { GET, POST } from './route';
 import { GET as detail, PATCH } from './[applicationId]/route';
 
 const input = { jobId: 'job-12345678', resumeVersionId: 'version-12345678' };
-const application = { id: 'application-12345678', ...input, status: 'saved', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'CV', version: 1 } };
+const application = { id: 'application-12345678', ...input, status: 'saved', nextAction: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'CV', version: 1 } };
 const context = { params: Promise.resolve({ applicationId: application.id }) };
 function request(method: string, body?: unknown, headers: Record<string, string> = {}) {
   return new Request('http://localhost/api/v1/applications', { method, headers: { cookie: 'session=valid', origin: 'http://localhost', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -31,7 +31,8 @@ describe('applications API', () => {
   });
   it('validates requests and requires authentication and same origin', async () => {
     for (const body of [{ ...input, ownerId: 'other' }, { ...input, jobId: 'x' }, {}]) expect((await POST(request('POST', body))).status).toBe(400);
-    for (const body of [{}, { status: 'unknown' }, { note: '  ' }, { note: 'bad\0note' }, { note: 'x'.repeat(10001) }, { status: 'saved', ownerId: 'other' }]) expect((await PATCH(request('PATCH', body), context)).status).toBe(400);
+    for (const body of [{}, { status: 'unknown' }, { note: '  ' }, { note: 'bad\0note' }, { note: 'x'.repeat(10001) }, { status: 'saved', ownerId: 'other' }, { nextAction: {} }, { nextAction: { text: ' ', dueAt: null } }, { nextAction: { text: 'x'.repeat(1001), dueAt: null } }, { nextAction: { text: 'bad\0text', dueAt: null } }, { nextAction: { text: 'Call', dueAt: 'not-a-date' } }, { nextAction: { text: 'Call', dueAt: '2026-01-01T12:00:00' } }, { nextAction: { text: 'Call', dueAt: null, ownerId: 'other' } }]) expect((await PATCH(request('PATCH', body), context)).status).toBe(400);
+    expect((await PATCH(request('PATCH', { nextAction: { text: 'Call', dueAt: '2026-02-30T12:00:00Z' } }), context)).status).toBe(400);
     expect((await GET(request('GET', undefined, { cookie: '' }))).status).toBe(401);
     expect((await POST(request('POST', input, { origin: 'https://attacker.example' }))).status).toBe(403);
     expect((await PATCH(request('PATCH', { status: 'applied' }, { origin: 'https://attacker.example' }), context)).status).toBe(403);
@@ -48,5 +49,16 @@ describe('applications API', () => {
     expect(repository.update).toHaveBeenCalledWith('owner-1', application.id, { status: 'applied', note: 'contacted' });
     expect((await PATCH(request('PATCH', { note: 'note' }), context)).status).toBe(404);
     expect((await detail(request('GET'), { params: Promise.resolve({ applicationId: 'x' }) })).status).toBe(404);
+  });
+  it('sets and clears next actions through an authorized mutation', async () => {
+    const nextAction = { text: 'Follow up', dueAt: '2026-02-01T12:00:00Z' };
+    repository.update.mockResolvedValueOnce({ ...application, nextAction }).mockResolvedValueOnce(application).mockResolvedValueOnce(null);
+    const response = await PATCH(request('PATCH', { nextAction: { ...nextAction, text: ' Follow up ' } }), context);
+    expect(await response.json()).toEqual({ ...application, nextAction });
+    expect(repository.update).toHaveBeenCalledWith('owner-1', application.id, { nextAction });
+    expect((await PATCH(request('PATCH', { nextAction: null }), context)).status).toBe(200);
+    expect(repository.update).toHaveBeenLastCalledWith('owner-1', application.id, { nextAction: null });
+    expect((await PATCH(request('PATCH', { nextAction }, { origin: 'https://attacker.example' }), context)).status).toBe(403);
+    expect((await PATCH(request('PATCH', { nextAction }), context)).status).toBe(404);
   });
 });
