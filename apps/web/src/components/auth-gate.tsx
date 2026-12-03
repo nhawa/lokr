@@ -81,7 +81,7 @@ export default function AuthGate() {
     }
   }
 
-  if (state === 'authenticated') return <><Workspace /><div className="auth-signout">{error && <p className="auth-signout-error" role="alert">{error}</p>}<button className="action" type="button" onClick={logout} disabled={busy}><span>{busy ? 'Signing out…' : 'Sign out'}</span></button></div></>;
+  if (state === 'authenticated') return <Workspace onSignOut={() => void logout()} signOutBusy={busy} signOutError={error} />;
   return <main className="auth-page"><section className="panel auth-card" aria-labelledby="auth-title">
     <div className="brand-name">Lokr</div>
     {state === 'loading' ? <p id="auth-title" role="status">Checking your session…</p> : state === 'unavailable' ? <>

@@ -68,7 +68,7 @@ function StatusGate({ fixture, block, children, rows = 3, retry }: { fixture: st
   return <>{children}</>;
 }
 
-export default function Workspace() {
+export default function Workspace({ onSignOut, signOutBusy, signOutError }: { onSignOut: () => void; signOutBusy: boolean; signOutError: string }) {
   const route = useSyncExternalStore(subscribe, clientRoute, serverRoute);
   const [pathWithQuery = 'dashboard', query = ''] = route.replace(/^#\/?/, '').split('?');
   const segments = pathWithQuery.split('/').filter(Boolean);
@@ -116,7 +116,7 @@ export default function Workspace() {
   const openJob = data.jobs.find(item => item.id === id);
   const openDoc = [...data.resumes, ...data.drafts].find(item => item.id === id);
 
-  const nav = <><a className="brand-name" href="#/dashboard" onClick={() => setMenuOpen(false)}><span className="brand-mark" aria-hidden="true" />Lokr</a><p className="workspace-label">Personal workspace</p><p className="nav-label">Job search</p><nav aria-label="Primary navigation">{navigation.map(({ key, label, icon: Icon }) => <a key={key} className="nav-link" href={`#/${key}`} onClick={() => setMenuOpen(false)} aria-current={view === key ? 'page' : undefined}><span><Icon size={16} />{label}</span></a>)}</nav><div className="sidebar-bottom"><p className="owner"><span className="owner-initial">O</span><span>Local owner<small>Private workspace</small></span></p></div></>;
+  const nav = <><a className="brand-name" href="#/dashboard" onClick={() => setMenuOpen(false)}><span className="brand-mark" aria-hidden="true" />Lokr</a><p className="workspace-label">Personal workspace</p><p className="nav-label">Job search</p><nav aria-label="Primary navigation">{navigation.map(({ key, label, icon: Icon }) => <a key={key} className="nav-link" href={`#/${key}`} onClick={() => setMenuOpen(false)} aria-current={view === key ? 'page' : undefined}><span><Icon size={16} />{label}</span></a>)}</nav><div className="sidebar-bottom"><p className="owner"><span className="owner-initial">O</span><span>Local owner<small>Private workspace</small></span></p>{signOutError && <p className="auth-signout-error" role="alert">{signOutError}</p>}<Action onClick={onSignOut} disabled={signOutBusy}><span>{signOutBusy ? 'Signing out…' : 'Sign out'}</span></Action></div></>;
   const heading = (title: string, body: string, actions?: ReactNode) => <header className="page-heading"><div><h1>{title}</h1><p className="finding">{body}</p><p className="sample-notice">Sample data<span className="notice-detail"> · Changes remain in this browser session</span></p></div>{actions && <div className="heading-actions">{actions}</div>}</header>;
 
   function cvManager() {

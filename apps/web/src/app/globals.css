@@ -70,9 +70,6 @@ small { font-size: var(--fs-small); line-height: 18px; }
 .auth-card form { display: grid; gap: 16px; }
 .auth-card .form-error { color: var(--negative); }
 .auth-card .action { justify-self: start; }
-.auth-signout { position: fixed; right: 16px; bottom: 16px; z-index: 20; display: grid; justify-items: end; gap: 4px; }
-.auth-signout .action > span { background: var(--surface); border-color: var(--control); box-shadow: 0 2px 8px #0001; }
-.auth-signout-error { max-width: 280px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--negative); }
 
 .lokr-app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100svh; background: var(--ground); }
 .lokr-sidebar { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; padding: var(--pad) 12px; border-right: 1px solid var(--border); background: var(--ground); }
@@ -85,7 +82,7 @@ small { font-size: var(--fs-small); line-height: 18px; }
 .nav-link { position: relative; display: flex; align-items: center; min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: var(--radius-control); color: var(--muted); }
 .nav-link > span { display: flex; align-items: center; gap: 10px; }.nav-link svg { stroke-width: 1.5; }
 .nav-link:hover, .nav-link[aria-current="page"] { color: var(--text); background: var(--raised); }
-.sidebar-bottom { margin-top: auto; padding-top: 24px; border-top: 1px solid var(--rule); }
+.sidebar-bottom { margin-top: auto; padding-top: 24px; border-top: 1px solid var(--rule); display: grid; gap: 8px; }
 .owner { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: var(--fs-small); }.owner span:last-child { display: grid; }.owner small { color: var(--muted); }
 .owner-initial { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--control); border-radius: var(--radius-pill); }
 .mobile-top { display: none; }
