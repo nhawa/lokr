@@ -42,5 +42,6 @@ You are implementing **Lokr MVP self-hosted**. Treat the files in `docs/` as the
 - UI states: loading, error, empty and success
 - Updated docs and `.env.example` when config changes
 - Security implications reviewed; `git diff` shows no secrets
+- Before recommending next steps after any code implementation, include implementation evidence in the report: screenshots of the actual UI for UI/UX changes and observed API response status and body for API changes. For changes affecting both, provide both. Use synthetic data, redact secrets and private information, distinguish mocked responses from real ones, and explicitly report any evidence that could not be obtained.
 - One-paragraph handoff describing behavior and verification
 - After implementing a plan, follow `skill://implementation-report` and end the final report with actionable next steps, or state that none remain.

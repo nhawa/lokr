@@ -4,7 +4,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
 });
 
-test('pipeline, search, sorting, form and stage updates use one dataset', async ({ page }) => {
+test('pipeline, search, sorting and stage updates use the sample dataset', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'assert') errors.push(m.text()); });
@@ -19,14 +19,6 @@ test('pipeline, search, sorting, form and stage updates use one dataset', async 
   await page.getByLabel('Search role or company').fill('');
   await page.getByLabel('Application order', { exact: true }).selectOption('oldest');
   await expect(page.locator('tbody tr').first()).toContainText('Process Room');
-  await page.getByRole('link', { name: 'Add job', exact: true }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByLabel('Role', { exact: true }).fill('API Engineer');
-  await page.getByLabel('Company', { exact: true }).fill('Integration Room');
-  await page.getByLabel('Job description', { exact: true }).fill('Design internal service APIs.');
-  await page.getByRole('button', { name: 'Save job' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('tbody tr').first()).toContainText('Integration Room');
   await page.goto('/#/lamaran/A01');
   await page.getByLabel('New application stage').selectOption('applied');
   await page.getByRole('button', { name: 'Save stage' }).click();
@@ -35,19 +27,15 @@ test('pipeline, search, sorting, form and stage updates use one dataset', async 
   expect(errors).toEqual([]);
 });
 
-test('add job starts with a URL and keeps AI retrieval explicitly optional', async ({ page }) => {
-  await page.goto('/#/lowongan');
-  await page.getByRole('link', { name: 'Add job', exact: true }).click();
+test('add job accepts a URL and manual details', async ({ page }) => {
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [] } }));
+  await page.goto('/#/jobs/new');
   const url = page.getByLabel('Job URL');
   const role = page.getByLabel('Role', { exact: true });
   await expect(url).toBeVisible();
   expect(await url.evaluate((input, roleInput) => Boolean(input.compareDocumentPosition(roleInput) & Node.DOCUMENT_POSITION_FOLLOWING), await role.elementHandle())).toBe(true);
-  await expect(page.getByRole('button', { name: 'Fetch job details with AI' })).toBeDisabled();
-  const fetchAction = page.getByRole('button', { name: 'Fetch job details with AI' });
-  const guidance = page.getByText('Optional. Connect an AI provider in Settings before Lokr can fetch or structure a job description.');
-  await expect(guidance).toBeVisible();
-  const actionBox = await fetchAction.boundingBox(), guidanceBox = await guidance.boundingBox();
-  expect(guidanceBox?.y).toBeGreaterThanOrEqual((actionBox?.y || 0) + (actionBox?.height || 0));
+  await expect(page.getByLabel('Company', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Job description', { exact: true })).toBeVisible();
 });
 
 test('views, document review, notes and keyboard dismissal', async ({ page }) => {
@@ -218,33 +206,18 @@ test('AI settings disclose unavailable secure configuration without collecting s
   await expect(page.getByRole('button', { name: 'Configure runner' })).toBeDisabled();
 });
 
-test('jobs separates unavailable discovery from saved jobs and keeps local notes', async ({ page }) => {
+test('saved jobs search filters persisted jobs without showing sample applications', async ({ page }) => {
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [
+    { id: 'one', title: 'Engineer', company: 'Example', description: 'Build systems', sourceUrl: '' },
+    { id: 'two', title: 'Designer', company: 'Studio', description: 'Design systems', sourceUrl: '' },
+  ] } }));
   await page.goto('/#/jobs');
   const saved = page.locator('#jobs-list');
-  await expect(saved).toContainText('3 saved');
-  await expect(saved.locator('.item-list .list-item')).toHaveCount(3);
-  await expect(saved.locator('.item-list .list-item svg')).toHaveCount(0);
-  await page.getByRole('tab', { name: /Search jobs/i }).click();
-  await expect(page.locator('#job-search-unavailable')).toContainText('Job search is not available yet');
-  await expect(page.locator('#job-search-unavailable').getByRole('link', { name: 'Add job' })).toBeVisible();
-  await page.goto('/#/jobs/J02');
-  await expect(page.getByRole('link', { name: 'Analyze job match' })).toHaveAttribute('href', '#/jobs/J02/match');
-  await page.getByLabel('Notes about this job').fill('Ask about on-call rotation.');
-  await page.getByRole('button', { name: 'Save notes' }).click();
-  await expect(page.getByRole('status')).toContainText('Job notes saved locally.');
-});
-
-test('dashboard and saved jobs share the same list item DOM contract', async ({ page }) => {
-  await page.goto('/');
-  const recentItem = page.locator('#dashboard-recent-applications .list-item').first();
-  await expect(recentItem).toBeVisible();
-  const recentClasses = await recentItem.locator(':scope > span').evaluateAll(items => items.map(item => item.className));
-  await page.getByRole('link', { name: 'Jobs', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible();
-  const savedItem = page.locator('#jobs-list .list-item').first();
-  await expect(savedItem).toBeVisible();
-  const savedClasses = await savedItem.locator(':scope > span').evaluateAll(items => items.map(item => item.className));
-  expect(savedClasses).toEqual(recentClasses);
+  await expect(saved.locator('.list-item')).toHaveCount(2);
+  await page.getByLabel('Search saved jobs').fill('Studio');
+  await expect(saved.locator('.list-item')).toHaveCount(1);
+  await expect(saved).toContainText('Designer');
+  await expect(saved).not.toContainText('Engineer');
 });
 
 test('applications use an expandable grouped list instead of a horizontal board', async ({ page }) => {

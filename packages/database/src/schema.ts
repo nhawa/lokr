@@ -32,6 +32,21 @@ export const authSessions = pgTable('auth_sessions', {
   index('auth_sessions_expires_at_idx').on(table.expiresAt),
 ]);
 
+export const jobs = pgTable('jobs', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull(),
+  title: text('title').notNull(),
+  company: text('company_name').notNull(),
+  description: text('description').notNull().default(''),
+  sourceUrl: text('source_url').notNull().default(''),
+  location: text('location'),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('jobs_owner_active_idx').on(table.ownerId, desc(table.updatedAt)).where(sql`${table.archivedAt} IS NULL`),
+]);
+
 export const resumes = pgTable(
   'resumes',
   {

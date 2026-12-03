@@ -36,6 +36,12 @@ Supported codes: `malformed_request` (400), `validation_failed` (400), `export_r
 
 `POST /api/v1/cv-enrichment-jobs/local-import-manifest` issues a local-import manifest for an owned, reviewed source version. The request is `{ resumeId, resumeVersionId, revision }`; unknown fields, paths, credentials, text, and client-supplied expiry values are rejected. The server creates a pending `local_import` job bound to the source revision and SHA-256 text hash, generates a cryptographically random nonce, persists only its SHA-256 hash and a fixed 15-minute expiry, and returns `{ jobId, nonce, expiresAt, source: { resumeId, resumeVersionId, revision, textHash } }`. The response contains no CV text, filesystem paths, stored nonce hash, or credentials.
 
+## Jobs v1
+
+Jobs are saved opportunities, distinct from applications. `GET /api/v1/jobs` returns `{ "data": [{ "id", "title", "company", "description", "sourceUrl" }] }` for the authenticated owner, excluding archived jobs. `POST /api/v1/jobs` accepts `{ "title", "company", "description", "sourceUrl" }` and returns the created job (201). `PATCH /api/v1/jobs/{id}` accepts those fields, wholly or partially, and returns the updated job. `DELETE /api/v1/jobs/{id}` archives the job and returns 204. Missing, archived, and other owners' jobs return 404.
+
+Title and company are required nonempty strings; description and source URL default to empty strings when omitted. Source URLs, when present, must use HTTP or HTTPS without credentials. Unknown fields are rejected. Mutations require the authenticated owner and a trusted origin.
+
 ## CV/Resume v1
 
 | Method | Path | Request | Response |
