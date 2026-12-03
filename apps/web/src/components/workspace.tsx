@@ -152,7 +152,52 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
   }
   function settingsView() { return <>{heading('Settings', 'AI connections, data sharing, and local tool status.')}<div className="settings-grid"><div className="settings-notice" role="status"><CircleAlert size={18} aria-hidden="true" /><p>API keys stay in this browser&apos;s local storage and are never sent to or retained by the server.</p></div><ByokSettingsCard /><CodexRunnerCard /><Panel id="settings-status" className="settings-status" title="Local workspace status"><dl className="key-values"><div><dt>API provider</dt><dd>OpenAI BYOK available</dd></div><div><dt>CLI provider</dt><dd>Codex requires its separate restricted runner</dd></div><div><dt>AI features</dt><dd>Run only after you explicitly choose a provider and confirm the privacy disclosure.</dd></div></dl></Panel></div></>;
   }
-  return <WorkspaceContext.Provider value={{ data, update, updateVersion, addVersion, heading }}><div className="lokr-app"><aside className="lokr-sidebar">{nav}</aside><div className="mobile-top"><Action onClick={() => setMenuOpen(true)} label="Open navigation"><Menu size={20} /></Action><span>{currentTitle}</span></div><main className="lokr-canvas">{view === 'dashboard' && <Dashboard />}{view === 'cv' && (id ? cvDetail() : cvManager())}{view === 'jobs' && jobDetail()}{view === 'applications' && <ApplicationsWorkspace key={id || 'list'} id={id} jobId={params.get('jobId') || undefined} />}{view === 'sample-applications' && applicationsView()}{view === 'interviews' && interviewsView()}{view === 'settings' && settingsView()}{view === 'missing' && <NotFound back="#/dashboard" />}</main>{notice && <div className="live-notice" role="status"><Check size={16} />{notice}</div>}<Sheet open={menuOpen} onOpenChange={setMenuOpen}><SheetContent className="mobile-sheet"><SheetHeader><SheetTitle>Personal workspace</SheetTitle></SheetHeader><div className="mobile-navigation">{nav}</div></SheetContent></Sheet><Dialog open={uploadOpen} onOpenChange={open => { if (!open) go('#/cv'); }}><DialogContent><DialogHeader><DialogTitle>Upload CV</DialogTitle></DialogHeader><UploadForm onSave={async file => { const created = await createResume(file.name); const detail = await uploadVersion(created.id, file); const resume = apiResume(created, detail); update({ ...storedData, resumes: [...storedData.resumes, resume] }, 'CV uploaded.'); go(`#/cv/${resume.id}`); }} /></DialogContent></Dialog></div></WorkspaceContext.Provider>;
+  return (
+    <WorkspaceContext.Provider value={{ data, update, updateVersion, addVersion, heading }}>
+      <div className="lokr-app">
+        <aside className="lokr-sidebar">{nav}</aside>
+        <div className="mobile-top">
+          <Action onClick={() => setMenuOpen(true)} label="Open navigation"><Menu size={20} /></Action>
+          <span>{currentTitle}</span>
+        </div>
+        <main className="lokr-canvas">
+          {view === 'dashboard' && <Dashboard />}
+          {view === 'cv' && (id ? cvDetail() : cvManager())}
+          {view === 'jobs' && jobDetail()}
+          {view === 'applications' && <ApplicationsWorkspace key={id || 'list'} id={id} jobId={params.get('jobId') || undefined} />}
+          {view === 'sample-applications' && applicationsView()}
+          {view === 'interviews' && interviewsView()}
+          {view === 'settings' && settingsView()}
+          {view === 'missing' && <NotFound back="#/dashboard" />}
+        </main>
+        {notice && <div className="live-notice" role="status"><Check size={16} />{notice}</div>}
+        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+          <SheetContent
+            className="mobile-sheet"
+            onCloseAutoFocus={event => {
+              event.preventDefault();
+              document.querySelector<HTMLButtonElement>('.mobile-top button[aria-label="Open navigation"]')?.focus();
+            }}
+          >
+            <SheetHeader><SheetTitle>Personal workspace</SheetTitle></SheetHeader>
+            <div className="mobile-navigation">{nav}</div>
+          </SheetContent>
+        </Sheet>
+        <Dialog open={uploadOpen} onOpenChange={open => { if (!open) go('#/cv'); }}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Upload CV</DialogTitle></DialogHeader>
+            <UploadForm onSave={async file => {
+              const created = await createResume(file.name);
+              const detail = await uploadVersion(created.id, file);
+              const resume = apiResume(created, detail);
+              update({ ...storedData, resumes: [...storedData.resumes, resume] }, 'CV uploaded.');
+              go(`#/cv/${resume.id}`);
+            }} />
+          </DialogContent>
+        </Dialog>
+      </div>
+    </WorkspaceContext.Provider>
+  );
 }
 
 function GroupedApplicationList({ data, applications, update, initialStage }: { data: WorkspaceData; applications: Application[]; update: (data: WorkspaceData, message: string) => void; initialStage: string }) { const [expanded, setExpanded] = useState(initialStage); return <div className="grouped-applications" role="region" aria-label="Applications grouped by stage">{stages.map(([stage, label]) => { const items = applications.filter(item => item.status === stage); const open = expanded === stage; return <section className="application-group" key={stage} aria-labelledby={`group-${stage}`}><button className="application-group-toggle" id={`group-${stage}`} type="button" aria-expanded={open} aria-controls={`group-items-${stage}`} aria-label={`${open ? 'Collapse' : 'Expand'} ${label} applications, ${items.length} total`} onClick={() => setExpanded(open ? '' : stage)}><ChevronDown size={18} aria-hidden="true" /><span>{label}</span><span className="group-count num">{items.length}</span></button><div id={`group-items-${stage}`} hidden={!open}>{items.length ? <div className="grouped-application-cards">{items.map(app => { const job = data.jobs.find(item => item.id === app.jobId)!; const resume = data.resumes.find(item => item.id === app.resumeVersionId); return <article className="grouped-application-card" key={app.id}><a href={`#/sample-applications/${app.id}`}><span className="identity"><b>{job.title}</b><small>{job.company}</small></span><span className="grouped-card-meta"><span className="pill">{stageLabel(app.status)}</span><small>{resume?.name || 'Not linked'}</small></span></a><Select className="grouped-stage-select" label={`Change stage for ${job.title}`} value={app.status} onChange={value => update(updateStage(data, app.id, value as Stage, now()), 'Application stage saved locally.')}><StageOptions /></Select></article>; })}</div> : <p className="zero-state">No applications in this stage.</p>}</div></section>; })}</div>; }

@@ -36,11 +36,11 @@ test('views, document review, notes and keyboard dismissal', async ({ page }) =>
   await expect(page.getByText('Reviewed', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await page.goto('/#/wawancara/A05');
-  await page.getByLabel('Preparation notes').fill('Ask about service observability.');
-  await page.getByRole('button', { name: 'Save note' }).click();
-  await expect(page.getByRole('status')).toContainText('Practice notes saved.');
-  for (const [route, title] of [['cv', 'My CVs'], ['lowongan', 'Jobs'], ['lamaran', 'Applications'], ['wawancara', 'Interview prep'], ['pengaturan', 'Settings']]) {
+  await page.goto('/#/interviews/A05/practice');
+  await page.getByLabel('Your response').fill('Ask about service observability.');
+  await page.getByRole('button', { name: 'Save practice note' }).click();
+  await expect(page.locator('.live-notice')).toContainText('Practice note saved locally.');
+  for (const [route, title] of [['cv', 'My CVs'], ['jobs', 'Jobs'], ['applications', 'Applications'], ['interviews', 'Interview prep'], ['settings', 'Settings']]) {
     await page.goto(`/#/${route}`);
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toHaveText(title);
@@ -61,7 +61,7 @@ test('CV detail keeps a file-first Markdown editor and readable live preview', a
   await expect(page.locator('#cv-preview')).toContainText('Reviewed source summary.');
   await expect(page.locator('#cv-preview').getByRole('listitem')).toHaveText('Verified note');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByRole('status')).toContainText('CV changes saved locally.');
+  await expect(page.locator('.live-notice')).toContainText('CV changes saved locally.');
 });
 
 test('CV source and preview use full width in vertical order', async ({ page }) => {
@@ -135,7 +135,7 @@ test('long CV preview does not overlap local import controls while scrolling', a
 });
 
 test('review tailored CV previews the approved version and uses the PDF export action', async ({ page }) => {
-  await page.goto('/#/jobs/J01/flow/review');
+  await page.goto('/#/sample-applications/A02/flow/review');
   await expect(page.getByRole('heading', { level: 1, name: 'Review tailored CV' })).toBeVisible();
   await expect(page.locator('#flow-preview .resume-document')).toBeVisible();
   await expect(page.locator('#flow-export')).toContainText('US Letter');
@@ -190,12 +190,12 @@ test('interview preparation keeps selected and adjacent hovered applications sep
 });
 
 test('AI settings disclose unavailable secure configuration without collecting secrets', async ({ page }) => {
-  await page.goto('/#/pengaturan');
-  await expect(page.getByText('Configuration is unavailable in this browser-only demo. Secrets are never entered or kept in this browser.')).toBeVisible();
-  await expect(page.getByText('No data is sent until you explicitly run an AI task.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Configure provider' })).toBeDisabled();
+  await page.goto('/#/settings');
+  await expect(page.getByText('never sent to or stored by the server.')).toBeVisible();
+  await expect(page.getByText('No CV or job data is sent until you explicitly run an AI task.')).toBeVisible();
+  await expect(page.getByLabel('OpenAI API key')).toHaveAttribute('type', 'password');
   await expect(page.getByRole('button', { name: 'Test connection' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Configure runner' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Run checklist' })).toBeDisabled();
 });
 
 test('saved jobs search filters persisted jobs without showing sample applications', async ({ page }) => {
@@ -228,16 +228,38 @@ test('applications use an expandable grouped list instead of a horizontal board'
   expect(await grouped.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
-test('uploads reject disguised content and keep real files unparsed', async ({ page }) => {
-  await page.goto('/#/cv/unggah');
+test('uploads reject disguised content and keep valid files queued for extraction', async ({ page }) => {
+  const timestamp = '2025-01-01T00:00:00.000Z';
+  const resumeId = 'resume-test-id';
+  const versionId = 'version-test-id';
+  const version = {
+    id: versionId, resumeId, version: 1,
+    document: { filename: 'cv.pdf', mimeType: 'application/pdf', byteSize: 8, checksum: `sha256:${'a'.repeat(64)}`, uploadedAt: timestamp },
+    extractionStatus: 'queued', reviewStatus: 'not_ready', extractionFailureCategory: null, content: null,
+    createdAt: timestamp, updatedAt: timestamp,
+  };
+  let created = 0;
+  let uploaded = 0;
+  await page.route('**/api/v1/resumes', route => route.request().method() === 'POST'
+    ? (created++, route.fulfill({ json: { id: resumeId, label: 'cv.pdf', createdAt: timestamp, updatedAt: timestamp, latestVersion: null } }))
+    : route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
+  await page.route(`**/api/v1/resumes/${resumeId}/versions`, route => {
+    uploaded++;
+    return route.fulfill({ json: version });
+  });
+  await page.route(`**/api/v1/resumes/${resumeId}/versions/${versionId}`, route => route.fulfill({ json: version }));
+  await page.goto('/#/cv/upload');
   await expect(page.getByText('Drop a CV here', { exact: true })).toBeVisible();
   await page.getByLabel('CV file').setInputFiles({ name: 'cv.pdf', mimeType: 'application/pdf', buffer: Buffer.from('<html>bad</html>') });
   await expect(page.getByText('cv.pdf', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Choose this file' }).click();
+  await page.getByRole('button', { name: 'Upload CV' }).click();
   await expect(page.locator('.form-error')).toContainText('file signature');
+  expect(created).toBe(0);
   await page.getByLabel('CV file').setInputFiles({ name: 'cv.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\n') });
-  await page.getByRole('button', { name: 'Choose this file' }).click();
-  await expect(page.locator('#document-detail')).toContainText('Text has not been extracted');
+  await page.getByRole('button', { name: 'Upload CV' }).click();
+  await expect(page.getByText('Extraction status: Queued', { exact: true })).toBeVisible();
+  expect(created).toBe(1);
+  expect(uploaded).toBe(1);
 });
 
 test('dashboard handles empty, loading and error states', async ({ page }) => {
@@ -285,6 +307,7 @@ test('dashboard loads persisted activity and actions independently and retries f
 });
 
 test('fonts, responsive geometry, hit targets and reduced motion', async ({ page }) => {
+  await page.route('**/api/v1/applications', route => route.fulfill({ json: { data: [] } }));
   await page.goto('/');
   await page.evaluate(async () => { await document.fonts.ready; });
   const fonts = await page.evaluate(() => ({ check: document.fonts.check('400 14px Geist') && document.fonts.check('500 14px Geist'), loaded: [...document.fonts].some(f => f.family.replaceAll('"', '') === 'Geist' && f.status === 'loaded') }));
@@ -297,10 +320,10 @@ test('fonts, responsive geometry, hit targets and reduced motion', async ({ page
     expect(undersized).toEqual([]);
     await page.screenshot({ path: `test-results/dashboard-${width}.png`, fullPage: true });
   }
-  await page.getByLabel('Open menu').click();
+  await page.getByLabel('Open navigation').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByLabel('Open menu')).toBeFocused();
+  await expect(page.getByLabel('Open navigation')).toBeFocused();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
 });
