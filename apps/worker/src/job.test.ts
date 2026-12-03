@@ -30,7 +30,7 @@ describe('runOnce', () => {
       return { status: 'completed' as const, text: 'Extracted text' };
     }, repository as never)).resolves.toBe(true);
 
-    expect(repository.claimNext).toHaveBeenCalledWith('worker-1', expect.any(String));
+    expect(repository.claimNext).toHaveBeenCalledWith('worker-1', expect.any(String), expect.any(String));
     expect(repository.complete).toHaveBeenCalledWith('job-1', 'version-1', 'lease-1', 'Extracted text');
   });
 
@@ -81,10 +81,12 @@ describe('runOnce', () => {
       complete: vi.fn(),
       fail: vi.fn(),
     };
-    const running = runOnce('worker-1', () => new Promise((resolve) => { finish = resolve; }), repository as never, 1);
+    let processingSignal!: AbortSignal;
+    const running = runOnce('worker-1', (_job, signal) => { processingSignal = signal; return new Promise((resolve) => { finish = resolve; }); }, repository as never, 1);
     await renewedOnce;
     finish({ status: 'completed', text: 'Private document' });
     await expect(running).resolves.toBe(true);
+    expect(processingSignal.aborted).toBe(true);
     expect(repository.renewLease).toHaveBeenCalledWith(job.id, job.leaseToken);
     expect(repository.complete).not.toHaveBeenCalled();
     expect(repository.fail).not.toHaveBeenCalled();
@@ -121,5 +123,15 @@ describe('runOnce', () => {
     await main(repository as never, async () => ({ status: 'completed', text: 'Extracted' }), shutdown.signal);
     expect(repository.complete).toHaveBeenCalledWith(job.id, job.versionId, job.leaseToken, 'Extracted');
     expect(claims).toBeGreaterThan(WORKER_CONCURRENCY);
+  });
+
+  it('does not claim when parser capacity is unavailable', async () => {
+    const shutdown = new AbortController();
+    const repository = { claimNext: vi.fn(), renewLease: vi.fn(), complete: vi.fn(), fail: vi.fn() };
+    await main(repository as never, vi.fn(), shutdown.signal, async () => {
+      shutdown.abort();
+      return null;
+    });
+    expect(repository.claimNext).not.toHaveBeenCalled();
   });
 });

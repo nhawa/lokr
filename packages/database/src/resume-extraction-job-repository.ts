@@ -4,6 +4,7 @@ import { resumeExtractionJobs, resumeVersions } from './schema';
 import { isRetryableFailure, MAX_AUTOMATIC_ATTEMPTS, type ExtractionFailureCategory } from '@lokr/core/resumes/extraction-job';
 
 import type { DatabaseClient } from './client';
+import { uuidV7 } from './uuid-v7';
 
 export const EXTRACTION_LEASE_SECONDS = 60;
 const EXTRACTION_LEASE_INTERVAL = sql`interval '60 seconds'`;
@@ -19,7 +20,7 @@ export type ClaimedResumeExtractionJob = Readonly<{
 export class ResumeExtractionJobRepository {
   constructor(private readonly database: DatabaseClient) {}
 
-  async claimNext(workerId: string, leaseToken: string): Promise<ClaimedResumeExtractionJob | null> {
+  async claimNext(workerId: string, leaseToken: string, parserRequestId = uuidV7()): Promise<ClaimedResumeExtractionJob | null> {
     return this.database.transaction(async (transaction) => {
       // Recover one abandoned lease per claim. Locking the job serializes recovery
       // with renewals and completions from the previous worker.
@@ -41,6 +42,7 @@ export class ResumeExtractionJobRepository {
           lockedAt: null,
           lockedBy: null,
           leaseToken: null,
+          parserRequestId: null,
           leaseExpiresAt: null,
           nextAttemptAt: retry ? sql`clock_timestamp() + make_interval(secs => power(2, ${expired.attempts})::integer)` : null,
           failureCategory: retry ? null : 'processing_unavailable',
@@ -80,6 +82,7 @@ export class ResumeExtractionJobRepository {
           lockedAt: sql`clock_timestamp()`,
           lockedBy: workerId,
           leaseToken,
+          parserRequestId,
           leaseExpiresAt: sql`clock_timestamp() + ${EXTRACTION_LEASE_INTERVAL}`,
           updatedAt: sql`clock_timestamp()`,
         })
@@ -153,6 +156,7 @@ export class ResumeExtractionJobRepository {
           lockedAt: null,
           lockedBy: null,
           leaseToken: null,
+          parserRequestId: null,
           leaseExpiresAt: null,
           nextAttemptAt: retry ? sql`clock_timestamp() + make_interval(secs => power(2, ${current.attempts})::integer)` : null,
           failureCategory: retry ? null : failureCategory,
@@ -203,6 +207,7 @@ export class ResumeExtractionJobRepository {
           lockedAt: null,
           lockedBy: null,
           leaseToken: null,
+          parserRequestId: null,
           leaseExpiresAt: null,
           nextAttemptAt: null,
           failureCategory: null,

@@ -6,3 +6,4 @@ export type { ClaimedCvEnrichmentJob } from './cv-enrichment-job-repository';
 export { ResumeExtractionJobRepository } from './resume-extraction-job-repository';
 export type { ClaimedResumeExtractionJob } from './resume-extraction-job-repository';
 export { resumeFiles, resumeExtractionJobs, resumeVersions, resumes } from './schema';
+export { uuidV7 } from './uuid-v7';

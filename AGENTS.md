@@ -43,3 +43,4 @@ You are implementing **Lokr MVP self-hosted**. Treat the files in `docs/` as the
 - Updated docs and `.env.example` when config changes
 - Security implications reviewed; `git diff` shows no secrets
 - One-paragraph handoff describing behavior and verification
+- After implementing a plan, follow `skill://implementation-report` and end the final report with actionable next steps, or state that none remain.

@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** The self-hosted stack includes owner setup/login, a resume extraction worker, PostgreSQL, and explicit migrations. Resume parsing is not sandboxed and the full application workflow is not implemented; this is not production-ready.
+> **Project status: MVP v0.1 — under development.** The self-hosted stack includes owner setup/login, a restricted resume parser, an extraction worker, PostgreSQL, and explicit migrations. The full application workflow is not implemented; this is not production-ready.
 
 ## Why Lokr?
 
@@ -141,13 +141,17 @@ Requirements: Docker Compose, Node.js 22+, and pnpm.
    cp .env.example .env
    ```
 
-2. On upgrades, stop the app and worker before migrating: `docker compose --env-file .env -f deploy/self-hosted/compose.yaml stop app worker`. Apply migrations explicitly using the image built from the current checkout. They are not run on service startup.
+2. For upgrades, stop the app and worker, and back up PostgreSQL and the private resume volume together before changing ownership or applying migrations. Restore both from the same backup if an upgrade must be rolled back. Initialize a new volume or migrate an existing one while both services are stopped:
 
    ```bash
+   docker compose --env-file .env -f deploy/self-hosted/compose.yaml stop app worker
+   docker compose --env-file .env -f deploy/self-hosted/compose.yaml --profile migrate run --build --rm resume-ownership
    docker compose --env-file .env -f deploy/self-hosted/compose.yaml --profile migrate run --build --rm migrate
    ```
 
-3. Start the app, extraction worker, and PostgreSQL. The web app is bound to loopback only.
+   The ownership step accepts existing UID 1001 and migrated UID 20002 files; it refuses unexpected entries, owners and symlinks without deleting data. If interrupted, fix the cause and rerun it before starting the app or worker.
+
+3. Start the app, extraction worker, parser and PostgreSQL. The web app is bound to loopback only.
 
    ```bash
    docker compose --env-file .env -f deploy/self-hosted/compose.yaml up --build -d
@@ -155,18 +159,19 @@ Requirements: Docker Compose, Node.js 22+, and pnpm.
 
 4. Open the configured `APP_BASE_URL` and create the owner password during first setup. Keep the service accessible only to the trusted owner until setup is complete. The worker processes queued resume extractions separately and restarts unless stopped.
 
-For host development, start PostgreSQL with Compose, then start the app from the repository root. `DATABASE_URL` in `.env` is for host commands; Compose services use the internal `db` hostname. Run the resume worker separately with `NODE_OPTIONS=--conditions=react-server pnpm --filter @lokr/resume-worker start`, supplying the same database and an absolute `RESUME_STORAGE_PATH` shared with the app. Compose migrations remain an explicit one-shot `migrate` profile operation.
+For development, run the worker and parser through Compose with the same private volume as the app:
+
+```bash
+docker compose --env-file .env -f deploy/self-hosted/compose.yaml up --build -d db parser app worker
+```
+
+Do not run an in-process or host-only parser as a fallback. If the parser is unavailable, uploads remain available and extraction jobs stay queued until it recovers.
 
 Authentication uses an HttpOnly session cookie. For HTTPS behind a trusted reverse proxy, set `APP_BASE_URL` to the public HTTPS origin and configure TLS at the proxy. Requests from a different origin are rejected. Back up PostgreSQL and the private CV volume together before upgrading.
 
 On upgrade, first setup adopts existing local owner-scoped records. If an AI enrichment job is still running, let it finish or its lease expire before retrying setup. Record the password securely; database and file backups do not recover a forgotten password.
 
-```bash
-pnpm install --frozen-lockfile
-pnpm start
-```
-
-`pnpm start` runs database migrations before starting Next.js. Migrations use a transaction-scoped PostgreSQL advisory lock with Lokr's reserved signed-int32 key pair `(1817243642, 1)`, and a migration ledger, so concurrent local starts serialize bootstrap, check, and apply steps. If `DATABASE_URL` is missing, PostgreSQL is unavailable, or migration fails, startup stops and Next.js does not start. Use `pnpm dev` only when you intentionally need the UI development server without running migrations.
+`pnpm start` runs the web app on the host and does not share the Compose resume volume by default; do not use it for the upload/extraction workflow unless the app and Compose worker are explicitly configured to share the same private storage. Migrations use a transaction-scoped PostgreSQL advisory lock and ledger.
 
 The migration-concurrency integration test is opt-in: run `pnpm --filter @lokr/database test:integration` with `LOKR_TEST_DATABASE_URL` set to a dedicated database whose name includes `lokr_test`. It creates and removes a unique schema; ordinary database tests exclude it.
 
@@ -186,7 +191,7 @@ cat lokr.dump | docker compose --env-file .env -f deploy/self-hosted/compose.yam
   sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists'
 ```
 
-Resume metadata, versions, extraction jobs, and audit records are persisted in PostgreSQL. Original CV bytes are stored separately in the private named `resume-files` Docker volume, mounted into both the app and the extraction worker at `/var/lib/lokr/resumes`; the app does not expose a public file route. Extraction uses leased jobs with bounded automatic and manual retries.
+Resume metadata, versions, extraction jobs, and audit records are persisted in PostgreSQL. Original CV bytes are stored separately in the private named `resume-files` Docker volume; the app mounts it read-write, the worker mounts it read-only, and the parser cannot mount it. Extraction uses leased jobs with bounded automatic and manual retries.
 
 Back up the resume-files volume together with the database metadata:
 
@@ -202,7 +207,9 @@ docker run --rm -v lokr_resume-files:/data -v "$PWD":/backup alpine \
   tar xzf /backup/lokr-resume-files.tar.gz -C /data
 ```
 
-For host development, `RESUME_STORAGE_PATH` defaults to `.data/resumes` under the application working directory. Configure it only to a private path outside `apps/web/public`.
+The parser is Linux-only and accepts one document at a time through an authenticated Unix socket in a dedicated private volume. The socket directory is mode `0770`, owned by UID 20001 and GID 21000; the socket is mode `0660`. The app and worker use UID 20002, and the worker has supplemental GID 21000. The parser has no database credentials or network and runs non-root with a read-only root filesystem, a 512 MiB memory limit, one CPU, and 32 PIDs. Its bounded subprocess receives only the document being parsed. If the socket, peer credentials, or parser are unavailable, no local in-process fallback is used.
+
+Each parser child has a 30-second CPU and wall-time limit and a 2 GiB virtual-address-space limit; the latter is not a RAM allocation. On startup the parser checks that its runtime can process synthetic PDF and DOCX fixtures under these limits. A failed check leaves extraction unavailable.
 
 ### Database integration tests
 
@@ -213,6 +220,12 @@ scripts/test-resume-db.sh
 ```
 
 The configured database must be local (`localhost` or `127.0.0.1`). Start it before the command; the tests apply migrations only inside their temporary schema.
+
+The native parser integration test is opt-in and must target an isolated Compose parser container with its worker stopped:
+
+```bash
+LOKR_TEST_PARSER_CONTAINER=<isolated-parser-container> pnpm --filter @lokr/document-parser test:integration
+```
 
 ## Out of Scope for MVP v0.1
 

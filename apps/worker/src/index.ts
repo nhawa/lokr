@@ -3,21 +3,23 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 import { MAX_AUTOMATIC_ATTEMPTS } from '@lokr/core/resumes/extraction-job';
-import { CvEnrichmentJobRepository, ResumeExtractionJobRepository, createDatabaseConnection, getDatabase } from '@lokr/database/worker';
+import { CvEnrichmentJobRepository, ResumeExtractionJobRepository, createDatabaseConnection, getDatabase, uuidV7 } from '@lokr/database/worker';
 
 import { CvEnrichmentProcessor, type CvEnrichmentRunnerClient } from './cv-enrichment-processor.js';
 import { runCvEnrichmentOnce } from './cv-enrichment-worker.js';
 import type { ResumeExtractionProcessResult } from './local-document-processor.js';
 import { createLocalDocumentProcessor } from './local-processor.js';
+import { ParserReservation } from './parser-bridge.js';
 
 export const WORKER_CONCURRENCY = 4;
 export const LEASE_MS = 60_000;
 export const HEARTBEAT_MS = 30_000;
 export const POLL_MS = 1_000;
 
-export type ResumeExtractionProcessor = (job: Readonly<{ id: string; versionId: string }>) => Promise<ResumeExtractionProcessResult>;
+export type ResumeExtractionProcessor = (job: Readonly<{ id: string; versionId: string }>, signal: AbortSignal, requestId: string, reservation?: ParserReservation) => Promise<ResumeExtractionProcessResult>;
 
 export type ResumeExtractionJobStore = Pick<ResumeExtractionJobRepository, 'claimNext' | 'complete' | 'fail' | 'renewLease'>;
+
 
 export function workerConfiguration(): Readonly<{
   concurrency: number;
@@ -39,9 +41,18 @@ export async function runOnce(
   processJob: ResumeExtractionProcessor,
   repository: ResumeExtractionJobStore,
   heartbeatMs = HEARTBEAT_MS,
+  signal?: AbortSignal,
+  reservation?: ParserReservation,
 ): Promise<boolean> {
-  const job = await repository.claimNext(workerId, randomUUID());
+  const requestId = uuidV7();
+  if (signal?.aborted) return false;
+  const job = await repository.claimNext(workerId, randomUUID(), requestId);
   if (!job) return false;
+
+  const processingAbort = new AbortController();
+  const cancel = () => processingAbort.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
 
   const heartbeatAbort = new AbortController();
   let leaseLost = false;
@@ -55,10 +66,12 @@ export async function runOnce(
       try {
         if (!await repository.renewLease(job.id, job.leaseToken)) {
           leaseLost = true;
+          processingAbort.abort();
           break;
         }
       } catch {
         leaseLost = true;
+        processingAbort.abort();
         break;
       }
     }
@@ -66,13 +79,14 @@ export async function runOnce(
 
   let result: ResumeExtractionProcessResult;
   try {
-    result = await processJob(job);
+    result = await processJob(job, processingAbort.signal, requestId, reservation);
   } catch {
     result = { status: 'failed', failure: 'transient_parser_failure' };
   }
   heartbeatAbort.abort();
   await heartbeat;
-  if (leaseLost) return true;
+  signal?.removeEventListener('abort', cancel);
+  if (leaseLost || signal?.aborted) return true;
 
   if (result.status === 'completed') {
     await repository.complete(job.id, job.versionId, job.leaseToken, result.text);
@@ -100,13 +114,21 @@ export async function main(
   repository: ResumeExtractionJobStore,
   processor: ResumeExtractionProcessor,
   signal: AbortSignal,
+  acquire?: (signal: AbortSignal) => Promise<ParserReservation | null>,
 ): Promise<void> {
   const workerId = process.env.WORKER_ID ?? `resume-worker-${process.pid}`;
   async function poll(): Promise<void> {
     while (!signal.aborted) {
       let worked = false;
       try {
-        worked = await runOnce(workerId, processor, repository);
+        const reservation = acquire ? await acquire(signal) : undefined;
+        if (!acquire || reservation) {
+          try {
+            worked = await runOnce(workerId, processor, repository, HEARTBEAT_MS, signal, reservation ?? undefined);
+          } finally {
+            reservation?.close();
+          }
+        }
       } catch {
         // Database errors can include query parameters, so never log the error.
         console.error('Resume extraction worker could not process a job.');
@@ -125,15 +147,24 @@ export async function main(
 
 export async function start(): Promise<void> {
   const connection = createDatabaseConnection();
-  const processor = createLocalDocumentProcessor(connection.db);
+  const database = connection.db;
   const shutdown = new AbortController();
   const stop = () => shutdown.abort();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   try {
-    await main(new ResumeExtractionJobRepository(connection.db), function processJob(job): Promise<ResumeExtractionProcessResult> {
-      return processor.process(job.versionId);
-    }, shutdown.signal);
+    await main(new ResumeExtractionJobRepository(database), async function processJob(job, signal, requestId, reservation): Promise<ResumeExtractionProcessResult> {
+      if (!reservation) throw new Error('Parser reservation required');
+      const cancel = () => reservation.cancel();
+      signal.addEventListener('abort', cancel, { once: true });
+      try {
+        if (signal.aborted) cancel();
+        const processor = createLocalDocumentProcessor(database, { parse: (input) => reservation.parse(input, requestId) });
+        return await processor.process(job.versionId);
+      } finally {
+        signal.removeEventListener('abort', cancel);
+      }
+    }, shutdown.signal, (signal) => ParserReservation.acquire(signal));
   } finally {
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);

@@ -16,6 +16,45 @@ services:
       retries: 10
       start_period: 5s
 
+  parser-ipc-init:
+    image: postgres:16.11-alpine
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["chown 20001:21000 /run/lokr-parser && chmod 0770 /run/lokr-parser"]
+    volumes:
+      - parser-ipc:/run/lokr-parser
+    restart: "no"
+
+  parser:
+    build:
+      context: ../..
+      dockerfile: apps/document-parser/Dockerfile
+    user: "20001:21000"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 32
+    restart: unless-stopped
+    volumes:
+      - parser-ipc:/run/lokr-parser
+    depends_on:
+      parser-ipc-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/parser-bridge", "--health"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   app:
     build:
       context: ../..
@@ -42,8 +81,8 @@ services:
       context: ../..
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
+    group_add: ["21000"]
     environment:
-      NODE_OPTIONS: --conditions=react-server
       DATABASE_HOST: db
       DATABASE_PORT: "5432"
       DATABASE_NAME: ${POSTGRES_DB:-lokr}
@@ -51,9 +90,12 @@ services:
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       RESUME_STORAGE_PATH: /var/lib/lokr/resumes
     volumes:
-      - resume-files:/var/lib/lokr/resumes
+      - resume-files:/var/lib/lokr/resumes:ro
+      - parser-ipc:/run/lokr-parser
     depends_on:
       db:
+        condition: service_healthy
+      parser:
         condition: service_healthy
     command: ["pnpm", "--filter", "@lokr/resume-worker", "start"]
 
@@ -73,6 +115,17 @@ services:
         condition: service_healthy
     command: ["pnpm", "--filter", "@lokr/database", "db:migrate"]
 
+  resume-ownership:
+    profiles: ["migrate"]
+    build:
+      context: ../..
+      dockerfile: deploy/self-hosted/resume-ownership/Dockerfile
+    network_mode: none
+    volumes:
+      - resume-files:/var/lib/lokr/resumes
+    restart: "no"
+
 volumes:
   postgres-data:
   resume-files:
+  parser-ipc:

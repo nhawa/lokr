@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import type { DatabaseClient } from '@lokr/database/worker';
 import { resumeFiles } from '@lokr/database/worker';
-import { SafeLocalDocumentParser } from '@lokr/documents/local-parser';
+import { MAX_PARSER_DOCUMENT_BYTES, type LocalDocumentParser } from '@lokr/documents/contracts';
 import { eq } from 'drizzle-orm';
 
 import { LocalDocumentProcessor } from './local-document-processor.js';
@@ -21,9 +21,9 @@ async function readVerifiedFile(filePath: string, expectedSize: bigint, expected
   const handle = await open(filePath, 'r');
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || BigInt(stat.size) !== expectedSize) return null;
+    if (!stat.isFile() || BigInt(stat.size) !== expectedSize || stat.size > MAX_PARSER_DOCUMENT_BYTES) return null;
 
-    const bytes = new Uint8Array(await handle.readFile());
+    const bytes = await handle.readFile();
     const checksum = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
     return checksum === expectedChecksum ? bytes : null;
   } finally {
@@ -31,7 +31,7 @@ async function readVerifiedFile(filePath: string, expectedSize: bigint, expected
   }
 }
 
-export function createLocalDocumentProcessor(database: DatabaseClient): LocalDocumentProcessor {
+export function createLocalDocumentProcessor(database: DatabaseClient, parser: LocalDocumentParser): LocalDocumentProcessor {
   return new LocalDocumentProcessor({
     async open(versionId: string) {
       const [file] = await database
@@ -61,5 +61,5 @@ export function createLocalDocumentProcessor(database: DatabaseClient): LocalDoc
         return null;
       }
     },
-  }, new SafeLocalDocumentParser());
+  }, parser);
 }

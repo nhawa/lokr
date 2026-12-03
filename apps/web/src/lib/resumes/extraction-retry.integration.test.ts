@@ -13,7 +13,7 @@ vi.mock('../auth/server', () => ({
   isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
 }));
 vi.mock('@lokr/database', async importOriginal => ({ ...await importOriginal<typeof DatabaseModule>(), getDatabase: () => connection!.db }));
-vi.mock('./backend', async importOriginal => ({ ...await importOriginal<typeof BackendModule>(), getResumeBackend: async () => repository, triggerResumeExtraction: async () => {} }));
+vi.mock('./backend', async importOriginal => ({ ...await importOriginal<typeof BackendModule>(), getResumeBackend: async () => repository }));
 
 import { PostgresResumeRepository } from './postgres-repository';
 import { POST } from '../../app/api/v1/resumes/[resumeId]/versions/[versionId]/retry/route';

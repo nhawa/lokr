@@ -1,1 +1,1 @@
-{"name":"@lokr/document-parser","private":true,"version":"0.1.0","type":"module","scripts":{"typecheck":"tsc --noEmit"},"dependencies":{"@lokr/documents":"workspace:*"},"devDependencies":{"@types/node":"22.19.0","typescript":"5.9.3"}}
+{"name":"@lokr/document-parser","private":true,"version":"0.1.0","type":"module","scripts":{"typecheck":"tsc --noEmit","test":"node --test src/child.test.mjs","test:integration":"node --test src/supervisor.integration.test.mjs"},"dependencies":{"@lokr/documents":"workspace:*"},"devDependencies":{"@types/node":"22.19.0","typescript":"5.9.3"}}

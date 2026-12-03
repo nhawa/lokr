@@ -134,7 +134,7 @@ export class PostgresResumeRepository implements ResumeRepository {
       if (!parent) throw new ResumeError('not_found');
       const time = now();
       const [job] = await transaction.update(resumeExtractionJobs)
-        .set({ status: 'queued', attempts: 0, manualRetries: sql`${resumeExtractionJobs.manualRetries} + 1`, lockedAt: null, lockedBy: null, leaseToken: null, leaseExpiresAt: null, nextAttemptAt: null, cancelledAt: null, failureCategory: null, updatedAt: time })
+        .set({ status: 'queued', attempts: 0, manualRetries: sql`${resumeExtractionJobs.manualRetries} + 1`, lockedAt: null, lockedBy: null, leaseToken: null, parserRequestId: null, leaseExpiresAt: null, nextAttemptAt: null, cancelledAt: null, failureCategory: null, updatedAt: time })
         .where(and(
           eq(resumeExtractionJobs.versionId, versionId),
           eq(resumeExtractionJobs.status, 'failed'),

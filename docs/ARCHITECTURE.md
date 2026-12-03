@@ -20,6 +20,7 @@ flowchart TB
   CV --> DB[(Database)]
   Worker[Separate resume extraction worker] --> Storage
   Worker --> DB
+  Worker --> Parser[Restricted document parser]
   Jobs --> DB
   Prep --> DB
   Web --> DB
@@ -32,8 +33,9 @@ flowchart TB
 - `packages/ai`: typed gateway tasks, adapters, response validation, security constraints.
 - `packages/storage`: private local filesystem adapter and interfaces.
 - `apps/worker`: separate long-running resume extraction worker using the database queue and private file volume.
+- `apps/document-parser`: Linux-only restricted parser service receiving one document at a time over authenticated local IPC.
 - `apps/ai-runner` (later optional): restricted CLI process/container, separate from web runtime and disabled by default.
-- `deploy/self-hosted`: Compose app, extraction worker and Postgres, volume persistence, optional runner profile in later task.
+- `deploy/self-hosted`: Compose app, extraction worker, parser and Postgres, volume persistence, optional runner profile in later task.
 
 Use Node.js server runtime for filesystem, CLI IPC and database connectivity, never an Edge runtime for these paths. Use Zod validation at all external boundaries. BYOK API keys stay in browser-local storage and must never be sent to server-side code.
 
@@ -59,10 +61,10 @@ Use Node.js server runtime for filesystem, CLI IPC and database connectivity, ne
 `create task` -> `pending` -> worker/runner `running` -> output schema validate -> `completed/failed/cancelled`. Persist state and safe error category; no raw secrets and no unbounded transcript logging. Resume extraction uses a separate worker and database-backed jobs with leases and bounded retries.
 
 ## Deployment target
-- Run the app and resume extraction worker as separate services with persistent database and private file volumes; add a separate AI Runner only if CLI integration is enabled.
+- Run the app, resume extraction worker and restricted parser as separate services. The parser has no network, database credentials or private file volume; the worker mounts that volume read-only.
 - Never mount `/var/run/docker.sock` into app/runner.
-- The Compose stack binds the web app to loopback. Apply migrations explicitly with the one-shot `migrate` service before starting or upgrading the app and worker.
-- Resume parsing currently runs without a dedicated sandbox. The separate worker is not parser isolation; parser isolation and resource limits remain necessary before accepting untrusted documents.
+- The Compose stack binds the web app to loopback. Back up both persistent volumes, stop the app and worker, and run the explicit storage-ownership and database migrations before starting or upgrading them.
+- Parser availability does not gate web uploads. The worker reserves the single parser slot before claiming a job, and the database queue and lease fencing remain authoritative.
 
 ## Compatibility principle
 All AI features call `runTask(task, context, connection)` and never call `codex`, `claude` or a specific provider directly. See `docs/specs/AI_INTEGRATION.md`.

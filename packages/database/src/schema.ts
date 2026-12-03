@@ -119,6 +119,7 @@ export const resumeExtractionJobs = pgTable(
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     lockedBy: text('locked_by'),
     leaseToken: text('lease_token'),
+    parserRequestId: text('parser_request_id'),
     leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
