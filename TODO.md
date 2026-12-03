@@ -1,3 +1,4 @@
+- [ ] **Interview preparation:** owner-scoped applications, direct browser BYOK generation with explicit disclosure/consent, exact CV/job evidence validation, persisted sessions and practice answers, and deletion are implemented. Synthetic browser/API/PostgreSQL verification passed with mocked provider output; live OpenAI provider verification remains open. Related: [PRD](docs/PRD.md), [AI integration](docs/specs/AI_INTEGRATION.md).
 - [x] **Saved jobs:** create, edit, view and archive manually entered jobs in PostgreSQL; jobs remain separate from applications. Related: [API contract](docs/specs/API_CONTRACT.md).
 
 - [x] **P0 — Isolated document parsing:** PDF/DOCX parsing runs in a restricted parser service with resource limits, authenticated local IPC, and no network or CV-volume access. Synthetic PDF/DOCX and Compose isolation/recovery checks passed. Related: [Security](docs/SECURITY.md), [Architecture](docs/ARCHITECTURE.md).

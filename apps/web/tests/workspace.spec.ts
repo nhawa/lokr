@@ -36,11 +36,9 @@ test('views, document review, notes and keyboard dismissal', async ({ page }) =>
   await expect(page.getByText('Reviewed', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await page.goto('/#/interviews/A05/practice');
-  await page.getByLabel('Your response').fill('Ask about service observability.');
-  await page.getByRole('button', { name: 'Save practice note' }).click();
-  await expect(page.locator('.live-notice')).toContainText('Practice note saved locally.');
-  for (const [route, title] of [['cv', 'My CVs'], ['jobs', 'Jobs'], ['applications', 'Applications'], ['interviews', 'Interview prep'], ['settings', 'Settings']]) {
+  await page.goto('/#/interviews');
+  await expect(page.getByRole('heading', { name: 'Interview preparation' })).toBeVisible();
+  for (const [route, title] of [['cv', 'My CVs'], ['jobs', 'Jobs'], ['applications', 'Applications'], ['interviews', 'Interview preparation'], ['settings', 'Settings']]) {
     await page.goto(`/#/${route}`);
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('h1')).toHaveText(title);
@@ -142,14 +140,6 @@ test('review tailored CV previews the approved version and uses the PDF export a
   await expect(page.getByRole('button', { name: 'Export PDF' })).toBeEnabled();
 });
 
-test('interview application titles retain usable reading width', async ({ page }) => {
-  await page.goto('/#/interviews');
-  const firstApplication = page.locator('#interview-applications .item-list .list-item').first();
-  await expect(firstApplication).toBeVisible();
-  const title = firstApplication.locator('b');
-  const box = await title.boundingBox();
-  expect(box?.width).toBeGreaterThan(200);
-});
 
 test('CV manager exposes review state and the selected document action', async ({ page }) => {
   await page.goto('/#/cv');
@@ -178,16 +168,6 @@ test('selected and adjacent hovered list items retain separate visual states', a
   expect(selected.radius).toBe(hovered.radius);
 });
 
-test('interview preparation keeps selected and adjacent hovered applications separated', async ({ page }) => {
-  await page.goto('/#/interviews');
-  const items = page.locator('#interview-applications .list-item');
-  await items.nth(0).click();
-  await items.nth(1).hover();
-  await expect(items.nth(0)).toHaveAttribute('aria-pressed', 'true');
-  const [selectedBox, hoveredBox] = await Promise.all([items.nth(0).boundingBox(), items.nth(1).boundingBox()]);
-  expect(hoveredBox?.y).toBeGreaterThanOrEqual((selectedBox?.y || 0) + (selectedBox?.height || 0) + 4);
-  await expect(items.nth(1)).toHaveCSS('outline-style', 'none');
-});
 
 test('AI settings disclose unavailable secure configuration without collecting secrets', async ({ page }) => {
   await page.goto('/#/settings');

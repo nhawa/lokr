@@ -140,6 +140,22 @@ export const applications = pgTable('applications', {
   check('applications_next_action_check', sql`(${table.nextActionText} IS NULL AND ${table.nextActionDueAt} IS NULL) OR (${table.nextActionText} IS NOT NULL AND length(btrim(${table.nextActionText})) BETWEEN 1 AND 1000)`),
 ]);
 
+export const interviewSessions = pgTable('interview_sessions', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull(),
+  applicationId: text('application_id').notNull().references(() => applications.id),
+  model: text('model').notNull(),
+  result: jsonb('result').$type<InterviewResult>().notNull(),
+  answers: jsonb('answers').$type<string[]>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('interview_sessions_owner_created_idx').on(table.ownerId, desc(table.createdAt), desc(table.id)),
+  check('interview_sessions_result_check', sql`jsonb_typeof(${table.result}) = 'object' AND octet_length(${table.result}::text) <= 131072`),
+  check('interview_sessions_answers_check', sql`jsonb_typeof(${table.answers}) = 'array' AND octet_length(${table.answers}::text) <= 1048576`),
+]);
+
+export type InterviewResult = { questions: { question: string; rationale: string; talkingPoints: string[]; answerStructure: string; jobEvidence: string; cvEvidence: string }[] };
+
 export const applicationEvents = pgTable('application_events', {
   id: text('id').primaryKey(),
   applicationId: text('application_id').notNull().references(() => applications.id),

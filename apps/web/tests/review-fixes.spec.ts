@@ -18,16 +18,58 @@ test('edited CV requires saving and a new review', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Mark as reviewed' })).toBeDisabled();
 });
 
-test('interview controls reflect selection and require a focus area', async ({ page }) => {
+test('interview preparation uses a real application, consented provider data and persistent practice answers', async ({ page }) => {
+  const jobDescription = 'Build reliable TypeScript services.';
+  const cvText = 'Built TypeScript services for customers.';
+  const question = { question: 'Describe your TypeScript work.', rationale: 'The role needs TypeScript.', talkingPoints: ['Explain a service you built.'], answerStructure: 'Context, action, result.', jobEvidence: 'TypeScript services', cvEvidence: 'Built TypeScript services' };
+  const result = { questions: [question] };
+  const application = { id: 'application_test_1', jobId: 'job_test_1', resumeVersionId: versionId, status: 'interview', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'Synthetic CV', version: 1 } };
+  const readyVersion = { ...version(versionId, resumeId, cvText), reviewStatus: 'reviewed', content: { ...version(versionId, resumeId, cvText).content!, reviewedAt: timestamp } };
+  const session = { id: 'interview_test_1', applicationId: application.id, model: 'synthetic-model', result, answers: [''], createdAt: timestamp };
+  let savedPayload: unknown;
+  let savedAnswersPayload: unknown;
+  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await page.route('**/api/v1/applications', route => route.fulfill({ json: { data: [application] } }));
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [{ id: 'job_test_1', title: 'Engineer', company: 'Example', description: jobDescription }] } }));
+  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ id: 'connection_1', kind: 'api', provider: 'openai', model: 'synthetic-model', isDefault: true, lastTestedAt: null, lastTestStatus: null }] } }));
+  await page.route('**/api/v1/interview-sessions', async route => {
+    if (route.request().method() === 'POST') {
+      savedPayload = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: session });
+    }
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.route('**/api/v1/interview-sessions/interview_test_1', async route => {
+    if (route.request().method() === 'PATCH') savedAnswersPayload = route.request().postDataJSON();
+    return route.fulfill({ json: { ...session, answers: ['I built a TypeScript service.'] } });
+  });
+  await page.route('**/api/v1/resumes**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith(`/versions/${versionId}`)) return route.fulfill({ json: readyVersion });
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: [readyVersion] } });
+    return route.fulfill({ json: { data: [summary(resumeId, versionId, 'Synthetic CV')], page: { nextCursor: null } } });
+  });
+  await page.route('https://api.openai.com/v1/chat/completions', route => route.fulfill({ json: { choices: [{ message: { content: JSON.stringify(result) } }] } }));
   await page.goto('/#/interviews');
-  const cv = page.getByLabel('CV for interview preparation');
-  await cv.selectOption('CV02');
-  await expect(cv).toHaveValue('CV02');
-  await page.getByLabel('Execution').uncheck();
-  await expect(page.getByRole('button', { name: 'Start practice' })).toBeDisabled();
-  await page.getByLabel('Behavioural').check();
-  await page.getByRole('button', { name: 'Start practice' }).click();
-  await expect(page.getByRole('heading', { name: 'Interview practice' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Interview preparation' })).toBeVisible();
+  await page.locator('select').selectOption(application.id);
+  await page.getByRole('checkbox', { name: /I consent to sending/ }).check();
+  const createResponse = page.waitForResponse(response => response.url().includes('/api/v1/interview-sessions') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Generate questions' }).click();
+  await expect(page.getByRole('heading', { name: question.question })).toBeVisible();
+  await expect(page.getByText('The role needs TypeScript.')).toBeVisible();
+  const response = await createResponse;
+  expect(response.status()).toBe(201);
+  expect(await response.json()).toMatchObject(session);
+  expect(savedPayload).toMatchObject({ applicationId: application.id, consent: true, result });
+  expect(JSON.stringify(savedPayload)).not.toContain(jobDescription);
+  expect(JSON.stringify(savedPayload)).not.toContain(cvText);
+  expect(JSON.stringify(savedPayload)).not.toContain('synthetic-key');
+  await page.getByLabel('Your practice answer').fill('I built a TypeScript service.');
+  await page.getByRole('button', { name: 'Save practice answers' }).click();
+  await expect(page.getByText('Practice answers saved.')).toBeVisible();
+  expect(savedAnswersPayload).toEqual({ answers: ['I built a TypeScript service.'] });
+  await page.screenshot({ path: 'test-results/interview-preparation.png', fullPage: true });
 });
 
 test('a dropped file can be validated and added to the session', async ({ page }) => {

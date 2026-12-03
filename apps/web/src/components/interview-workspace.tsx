@@ -1,0 +1,143 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { getStoredOpenAIKey, listAIConnections, type AIConnectionSnapshot } from '../lib/ai-connections/client';
+import { createInterviewSession, deleteInterviewSession, generateInterview, listInterviewSessions, saveInterviewAnswers, type InterviewResult, type InterviewSession } from '../lib/interview/client';
+import { getVersion, listResumes, listVersions } from '../lib/resumes/client';
+import { Button } from './ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+
+type Application = { id: string; jobId: string; resumeVersionId: string; job: { title: string; company: string }; resume: { label: string; version: number } };
+type Pending = { applicationId: string; model: string; result: InterviewResult };
+
+async function loadSource<T>(path: string): Promise<T> {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error('Could not load the application source.');
+  return response.json() as Promise<T>;
+}
+
+export function InterviewWorkspace() {
+  const [applications, setApplications] = useState<Application[]>([]);
+  const [connections, setConnections] = useState<AIConnectionSnapshot[]>([]);
+  const [sessions, setSessions] = useState<InterviewSession[]>([]);
+  const [applicationId, setApplicationId] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+  const [answers, setAnswers] = useState<string[]>([]);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const connection = connections.find(item => item.isDefault && item.model) ?? connections.find(item => item.model);
+  const selected = sessions.find(item => item.id === selectedId);
+  const dirty = !!selected && (answers.length !== selected.answers.length || answers.some((answer, index) => answer !== selected.answers[index]));
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  const canLeave = () => !dirty || window.confirm('Discard unsaved practice answers?');
+
+  const load = useCallback(() => Promise.all([
+    loadSource<{ data: Application[] }>('/api/v1/applications'), listAIConnections(), listInterviewSessions(),
+  ]), []);
+  useEffect(() => {
+    let active = true;
+    void load().then(([applicationList, savedConnections, history]) => {
+      if (active) { setApplications(applicationList.data); setConnections(savedConnections); setSessions(history); }
+    }).catch(() => { if (active) setError('Could not load interview preparation. Please retry.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [load]);
+  const retryLoad = () => {
+    setLoading(true); setError('');
+    void load().then(([applicationList, savedConnections, history]) => {
+      setApplications(applicationList.data); setConnections(savedConnections); setSessions(history);
+    }).catch(() => setError('Could not load interview preparation. Please retry.'))
+      .finally(() => setLoading(false));
+  };
+
+  async function persistPending(value: Pending) {
+    const session = await createInterviewSession({ ...value, consent: true });
+    setSessions(current => [session, ...current]); setSelectedId(session.id); setAnswers(session.answers); setPending(null);
+    setNotice('Interview session saved.');
+  }
+  async function generate() {
+    if (busy || !consent || !applicationId || !connection?.model || !canLeave()) return;
+    setBusy(true); setError(''); setNotice(''); setConsent(false);
+    try {
+      const application = applications.find(item => item.id === applicationId);
+      if (!application) throw new Error('Select an application.');
+      const key = getStoredOpenAIKey();
+      if (!key) throw new Error('No OpenAI key is stored in this browser. Configure it in AI settings.');
+      const [jobList, resumes] = await Promise.all([
+        loadSource<{ data: { id: string; description: string }[] }>('/api/v1/jobs'), listResumes(),
+      ]);
+      const job = jobList.data.find(item => item.id === application.jobId);
+      if (!job) throw new Error('The application job is unavailable or archived.');
+      const versions = await Promise.all(resumes.map(async resume => ({ resume, versions: await listVersions(resume.id) })));
+      const owner = versions.find(item => item.versions.some(version => version.id === application.resumeVersionId));
+      if (!owner) throw new Error('The application CV version is unavailable.');
+      const version = await getVersion(owner.resume.id, application.resumeVersionId);
+      if (version.extractionStatus !== 'ready' || version.reviewStatus !== 'reviewed' || !version.content) throw new Error('Review the application CV version before preparing an interview.');
+      const cv = version.content.source === 'owner_edit' ? version.content.editedText : version.content.parsedText;
+      if (!cv?.trim() || !job.description.trim()) throw new Error('The application needs a nonempty job description and reviewed CV.');
+      const result = await generateInterview({ key, model: connection.model, job: job.description, cv });
+      const value = { applicationId, model: connection.model, result };
+      setPending(value);
+      await persistPending(value);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Interview preparation failed.'); }
+    finally { setBusy(false); }
+  }
+  async function retryPending() {
+    if (!pending || busy || !canLeave()) return;
+    setBusy(true); setError(''); setNotice('');
+    try { await persistPending(pending); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save the session.'); }
+    finally { setBusy(false); }
+  }
+  async function saveAnswers() {
+    if (!selected || busy) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const updated = await saveInterviewAnswers(selected.id, answers);
+      setSessions(current => current.map(item => item.id === updated.id ? updated : item)); setAnswers(updated.answers); setNotice('Practice answers saved.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save answers.'); }
+    finally { setBusy(false); }
+  }
+  async function removeSession(session: InterviewSession) {
+    if (busy || !window.confirm('Delete this interview session and its practice answers?')) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await deleteInterviewSession(session.id);
+      setSessions(current => current.filter(item => item.id !== session.id));
+      if (selectedId === session.id) { setSelectedId(''); setAnswers([]); }
+      setNotice('Interview session deleted.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete the session.'); }
+    finally { setBusy(false); }
+  }
+
+  return <>
+    <header className="page-heading"><div><h1>Interview preparation</h1><p className="finding">Prepare and practice using a saved application.</p></div></header>
+    {loading ? <p role="status">Loading interview preparation…</p> : <>
+      <Card><CardHeader><CardTitle>Prepare questions</CardTitle></CardHeader><CardContent>
+        {!applications.length && <p>No applications found. <a href="#/applications/new">Create an application</a> first.</p>}
+        {!connection && <p>Configure an OpenAI model and key in AI settings first.</p>}
+        <div className="entry-form">
+          <label className="form-field">Application<select value={applicationId} disabled={busy} onChange={event => { setApplicationId(event.target.value); setConsent(false); }}><option value="">Select an application</option>{applications.map(item => <option key={item.id} value={item.id}>{item.job.title} · {item.job.company} · {item.resume.label} v{item.resume.version}</option>)}</select></label>
+          <p>With your consent, the full saved job description and this application’s reviewed CV text are sent directly from your browser to OpenAI{connection?.model ? ` using ${connection.model}` : ''}. They leave your machine and OpenAI’s terms apply. Your API key remains in browser storage and is not sent to the Lokr server; browser scripts and extensions can access it. Generated questions, evidence excerpts, and practice answers are saved by Lokr.</p>
+          <label><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} /> I consent to sending this application’s job description and reviewed CV to OpenAI for interview preparation.</label>
+          <Button type="button" disabled={busy || !applicationId || !connection || !consent || !!pending} onClick={() => void generate()}>Generate questions</Button>
+        </div>
+        {pending && <div><p>Questions were generated but could not be saved. Retry saving without another OpenAI request, or discard them.</p><Button type="button" disabled={busy} onClick={() => void retryPending()}>Retry saving questions</Button> <Button type="button" variant="secondary" disabled={busy} onClick={() => setPending(null)}>Discard generated questions</Button></div>}
+      </CardContent></Card>
+      {busy && <p role="status">Working…</p>}{notice && <p role="status">{notice}</p>}{error && <div role="alert"><p>{error}</p>{!applications.length && <Button type="button" variant="secondary" onClick={retryLoad}>Retry loading</Button>}</div>}
+      <Card><CardHeader><CardTitle>Saved interview sessions</CardTitle></CardHeader><CardContent>
+        {!sessions.length ? <p>No saved interview sessions yet.</p> : <ul>{sessions.map(session => { const application = applications.find(item => item.id === session.applicationId); return <li key={session.id}><p>{application ? `${application.job.title} · ${application.job.company} · ${application.resume.label} v${application.resume.version}` : 'Application unavailable'} · {session.model} · {new Date(session.createdAt).toLocaleString()}</p><Button type="button" variant="secondary" disabled={busy} onClick={() => { if (session.id !== selectedId && canLeave()) { setSelectedId(session.id); setAnswers(session.answers); setError(''); setNotice(''); } }}>Open session</Button> <Button type="button" variant="secondary" disabled={busy} onClick={() => void removeSession(session)}>Delete session</Button></li>; })}</ul>}
+      </CardContent></Card>
+      {selected && <Card><CardHeader><CardTitle>Practice questions</CardTitle></CardHeader><CardContent><p>AI suggestions can be inaccurate or misleading. Review the quoted evidence and use only your own truthful experiences.</p><ol>{selected.result.questions.map((item, index) => <li key={index}><h3>{item.question}</h3><p><strong>Why this question:</strong> {item.rationale}</p><p><strong>Talking points:</strong></p><ul>{item.talkingPoints.map((point, pointIndex) => <li key={pointIndex}>{point}</li>)}</ul><p><strong>Suggested structure:</strong> {item.answerStructure}</p><p><strong>Job evidence:</strong> “{item.jobEvidence}”</p><p><strong>CV evidence:</strong> “{item.cvEvidence}”</p><label className="form-field">Your practice answer<textarea value={answers[index] ?? ''} maxLength={10000} disabled={busy} onChange={event => { const value = event.target.value; setAnswers(current => current.map((answer, i) => i === index ? value : answer)); }} /></label></li>)}</ol><Button type="button" disabled={busy || !dirty} onClick={() => void saveAnswers()}>Save practice answers</Button>{dirty && <p>Unsaved practice answers.</p>}</CardContent></Card>}
+    </>}
+  </>;
+}

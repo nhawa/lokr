@@ -45,6 +45,14 @@ The browser completes a task with `PATCH /api/v1/ai-match-tasks/{id}` and `{ "re
 
 Each history record contains task/source identifiers, job and CV labels/version, model, `pending`/`completed`/`failed` status, validated criteria and exact quoted evidence on success, score, safe failure code, and timestamps. It never includes source CV text, job description, API keys, or raw provider responses. Quoted evidence is private data retained in PostgreSQL until the owner deletes the record.
 
+## Interview sessions v1
+
+`GET /api/v1/interview-sessions` returns `{ "data": [InterviewSession] }` for the authenticated owner. `POST` accepts `{ applicationId, model, consent: true, result: { questions: [...] } }` and creates a saved session (201). Each question contains `question`, `rationale`, `talkingPoints`, `answerStructure`, `jobEvidence`, and `cvEvidence`; limits are 12 questions, 1,000 characters per question/rationale/evidence, 6 talking points of at most 500 characters each, and 2,000 characters per answer structure. The JSON result is limited to 65,536 bytes.
+
+The server requires an owned application with an active job and a ready, reviewed CV version. It verifies every job/CV evidence excerpt against the current stored source text before saving. Missing, archived, unowned, or unreviewed sources return 404; invalid consent, schema, or evidence returns 400. The browser sends the CV and job directly to OpenAI after explicit disclosure and consent; the server receives the generated questions/evidence, but never the source text or API key.
+
+`PATCH /api/v1/interview-sessions/{id}` accepts `{ answers: string[] }`, one answer per question, each at most 10,000 characters; answers are persisted for the owner. `DELETE` removes only the owner's session and returns 204. Session responses contain the application ID, model, validated question/evidence result, practice answers, and creation timestamp. Unknown fields are rejected; mutations require an authenticated owner and trusted origin.
+
 ## Jobs v1
 
 Jobs are saved opportunities, distinct from applications. `GET /api/v1/jobs` returns `{ "data": [{ "id", "title", "company", "description", "sourceUrl" }] }` for the authenticated owner, excluding archived jobs. `POST /api/v1/jobs` accepts `{ "title", "company", "description", "sourceUrl" }` and returns the created job (201). `PATCH /api/v1/jobs/{id}` accepts those fields, wholly or partially, and returns the updated job. `DELETE /api/v1/jobs/{id}` archives the job and returns 204. Missing, archived, and other owners' jobs return 404.

@@ -1,0 +1,34 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createInterviewSession, generateInterview, validateInterview } from './client';
+
+const question = { question: 'Describe your work', rationale: 'Relevant experience', talkingPoints: ['Describe the work'], answerStructure: 'Situation and result', jobEvidence: 'Build systems', cvEvidence: 'Built systems' };
+const result = { questions: [question] };
+afterEach(() => vi.unstubAllGlobals());
+
+describe('interview preparation', () => {
+  it('rejects fabricated evidence and malformed or oversized results', () => {
+    expect(validateInterview(result, 'Build systems daily', 'Built systems before')).toEqual(result);
+    expect(() => validateInterview(result, 'Different job', 'Built systems before')).toThrow();
+    expect(() => validateInterview(result, 'Build systems daily', 'Different CV')).toThrow();
+    expect(() => validateInterview({ questions: Array(13).fill(question) }, 'Build systems', 'Built systems')).toThrow();
+    expect(() => validateInterview({ questions: [{ ...question, talkingPoints: Array(7).fill('point') }] }, 'Build systems', 'Built systems')).toThrow();
+  });
+
+  it('sends sources and key only to OpenAI, never in session persistence', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(result) } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'session' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const generated = await generateInterview({ key: 'synthetic-key', model: 'synthetic-model', job: 'Build systems daily', cv: 'Built systems before' });
+    await createInterviewSession({ applicationId: 'app-12345678', model: 'synthetic-model', consent: true, result: generated });
+    const provider = fetchMock.mock.calls[0];
+    const server = fetchMock.mock.calls[1];
+    expect(provider[0]).toBe('https://api.openai.com/v1/chat/completions');
+    expect(provider[1].credentials).toBe('omit');
+    expect(provider[1].headers.Authorization).toBe('Bearer synthetic-key');
+    expect(server[0]).toBe('/api/v1/interview-sessions');
+    expect(server[1].body).not.toContain('synthetic-key');
+    expect(server[1].body).not.toContain('Build systems daily');
+    expect(server[1].body).not.toContain('Built systems before');
+  });
+});
