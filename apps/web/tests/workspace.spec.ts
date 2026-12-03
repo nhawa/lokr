@@ -171,10 +171,10 @@ test('selected and adjacent hovered list items retain separate visual states', a
 
 test('AI settings disclose unavailable secure configuration without collecting secrets', async ({ page }) => {
   await page.goto('/#/settings');
-  await expect(page.getByText('never sent to or stored by the server.')).toBeVisible();
+  await expect(page.getByText(/Use your own API key.*never sent to or stored by the server/)).toBeVisible();
   await expect(page.getByText('No CV or job data is sent until you explicitly run an AI task.')).toBeVisible();
   await expect(page.getByLabel('OpenAI API key')).toHaveAttribute('type', 'password');
-  await expect(page.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Test saved model' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Run checklist' })).toBeDisabled();
 });
 

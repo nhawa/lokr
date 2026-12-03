@@ -21,3 +21,5 @@
 
 ## Privacy UX
 On first use of external AI, disclose: selected provider, data types sent (CV/job description), and that provider retention is governed by its terms. Provide a way to delete local data and stored secrets.
+
+Custom OpenAI-compatible endpoints are configured by the owner in the browser. They receive the bearer key and task data directly; never configure an endpoint you do not trust. Browser scripts and extensions can read browser-local settings. The endpoint must support browser CORS, and incompatible structured responses are rejected.

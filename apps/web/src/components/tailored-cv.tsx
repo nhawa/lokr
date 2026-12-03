@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { getStoredOpenAIKey, listAIConnections } from '../lib/ai-connections/client';
+import { getCustomAIConnection, type CustomAIConnection } from '../lib/ai-connections/custom';
 import type { ResumeSummary, ResumeVersionDetail } from '../lib/api-contract/resumes';
 import { getVersion, listResumes, listVersions } from '../lib/resumes/client';
 import {
@@ -13,7 +14,7 @@ import { tailoredDraftEditBlocksSchema } from '../lib/tailoring/contract';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
-type SourceOptions = { resumes: ResumeSummary[]; model: string | null };
+type SourceOptions = { resumes: ResumeSummary[]; openAIModel: string | null; custom: CustomAIConnection | null };
 type Editor = { draft: TailoredDraft } | { input: Omit<CreateTailoredDraftInput, 'blocks'>; sourceText: string; blocks: TailoredBlock[] };
 type Row = { id: number; text: string };
 type HistoryEntry = Pick<TailoredDraftSummary, 'id' | 'createdAt' | 'reviewedAt' | 'model'>;
@@ -100,7 +101,7 @@ function TailoredCvForJob({ jobId, description }: Props) {
     void perform('Loading CVs and AI settings…', async () => {
       const [resumes, connections] = await Promise.all([listResumes(), listAIConnections()]);
       const connection = connections.find(item => item.isDefault && item.model) ?? connections.find(item => item.model);
-      setSources({ resumes, model: connection?.model ?? null });
+      setSources({ resumes, openAIModel: connection?.model ?? null, custom: getCustomAIConnection() });
     });
   }
 
@@ -118,20 +119,25 @@ function TailoredCvForJob({ jobId, description }: Props) {
   }
 
   function generate() {
-    const model = sources?.model;
-    if (!model || !resumeId || !versionId || !description.trim() || !consent) return;
+    const model = sources?.custom?.model ?? sources?.openAIModel;
+    if (!sources || !model || !resumeId || !versionId || !description.trim() || !consent) return;
     if (dirty && !window.confirm('Replace the unsaved tailored CV changes if generation succeeds?')) return;
     setConsent(false);
-    void perform('Generating draft with OpenAI…', async () => {
-      const key = getStoredOpenAIKey();
-      if (!key) throw new Error('No OpenAI API key is saved in this browser. Add it in Settings.');
+    void perform('Generating draft with AI provider…', async () => {
+      const key = sources.custom?.apiKey ?? getStoredOpenAIKey();
       const version = await getVersion(resumeId, versionId);
       if (version.extractionStatus !== 'ready' || version.reviewStatus !== 'reviewed' || !version.content) {
         throw new Error('This CV version is no longer ready and reviewed. Select another reviewed version.');
       }
       const cv = version.content.source === 'owner_edit' ? version.content.editedText : version.content.parsedText;
       if (!cv?.trim()) throw new Error('The reviewed CV version has no text.');
-      const blocks = await generateTailoredDraft({ key, model, job: description, cv, consent: true });
+      const current = getCustomAIConnection();
+      if (current?.baseURL !== sources.custom?.baseURL || current?.model !== sources.custom?.model || current?.apiKey !== sources.custom?.apiKey) {
+        setSources({ ...sources, custom: current });
+        throw new Error('AI provider settings changed. Review the destination and consent again.');
+      }
+      if (!key) throw new Error('No API key is saved in this browser. Add it in Settings.');
+      const blocks = await generateTailoredDraft({ key, model, baseURL: sources.custom?.baseURL, job: description, cv, consent: true });
       setFocusEditor(value => value + 1);
       openEditor({ input: { jobId, resumeId, resumeVersionId: version.id, sourceRevision: version.content.revision, model, consent: true }, sourceText: cv, blocks });
       setGeneratorOpen(false);
@@ -175,7 +181,7 @@ function TailoredCvForJob({ jobId, description }: Props) {
       {!generatorOpen ? <div><Button type="button" variant="secondary" disabled={!!busy || !description.trim()} onClick={openGenerator}>Create tailored draft</Button></div> : <fieldset disabled={!!busy} className="min-w-0">
         {sources ? <>
           {!sources.resumes.length && <p>No CVs found. <a href="#/cv">Upload and review a CV</a> first.</p>}
-          {!sources.model && <p>Configure an OpenAI model and browser key in <a href="#/settings">Settings</a> to generate a draft.</p>}
+          {!sources.custom && !sources.openAIModel && <p>Configure an AI model and browser key in <a href="#/settings">Settings</a> to generate a draft.</p>}
           {sources.resumes.length > 0 && <>
             <label className="form-field select-wrap">Source CV<select value={resumeId} onChange={event => chooseResume(event.target.value)}>
               <option value="">Choose a CV</option>
@@ -186,13 +192,13 @@ function TailoredCvForJob({ jobId, description }: Props) {
               {versions.map(version => <option key={version.id} value={version.id}>Version {version.version} · {version.document.filename}</option>)}
             </select></label> : !busy && <p>This CV has no versions that are ready and reviewed.</p>)}
           </>}
-          {sources.model && <div className="job-source">
-            <p>The selected CV text and this saved job description leave your machine and go directly from this browser to OpenAI ({sources.model}). OpenAI’s processing and retention terms apply. The key stays in browser storage and is not sent to Lokr, but browser scripts and extensions may be able to access it. Saving a draft stores its text, supporting quotes, and a snapshot of the source CV in Lokr.</p>
-            <label className="mt-3 flex items-start gap-2"><input className="mt-1" type="checkbox" checked={consent} disabled={!versionId} onChange={event => setConsent(event.target.checked)} />I agree to send this CV text and job description to OpenAI to generate a draft.</label>
+          {(sources.custom || sources.openAIModel) && <div className="job-source">
+            <p>The selected CV text and this saved job description leave your machine and go directly from this browser to {sources.custom ? 'your custom AI provider' : 'OpenAI'} at {sources.custom?.baseURL ?? 'https://api.openai.com/v1'} using model {sources.custom?.model ?? sources.openAIModel}. {sources.custom ? 'Your provider’s processing and retention terms apply.' : 'OpenAI’s processing and retention terms apply.'} The key stays in browser storage and is not sent to Lokr, but browser scripts and extensions may be able to access it. Saving a draft stores its text, supporting quotes, and a snapshot of the source CV in Lokr.</p>
+            <label className="mt-3 flex items-start gap-2"><input className="mt-1" type="checkbox" checked={consent} disabled={!versionId} onChange={event => setConsent(event.target.checked)} />I agree to send this CV text and job description to {sources.custom ? 'this provider' : 'OpenAI'} to generate a draft.</label>
           </div>}
         </> : !busy && <Button type="button" variant="secondary" onClick={openGenerator}>Retry loading CVs and settings</Button>}
         <div className="heading-actions">
-          {sources && <Button type="button" disabled={!!busy || !versionId || !sources.model || !consent || !description.trim()} onClick={generate}>Generate draft</Button>}
+          {sources && <Button type="button" disabled={!!busy || !versionId || !(sources.custom || sources.openAIModel) || !consent || !description.trim()} onClick={generate}>Generate draft</Button>}
           <Button type="button" variant="secondary" disabled={!!busy} onClick={() => { setGeneratorOpen(false); setConsent(false); setError(''); }}>Cancel generation</Button>
         </div>
       </fieldset>}

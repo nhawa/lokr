@@ -31,4 +31,14 @@ describe('interview preparation', () => {
     expect(server[1].body).not.toContain('Build systems daily');
     expect(server[1].body).not.toContain('Built systems before');
   });
+
+  it('uses the custom destination without redirects and rejects ungrounded output without fallback', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(generateInterview({ key: 'synthetic-key', model: 'vendor/model:v2', baseURL: 'https://provider.example/v1', job: 'Other job', cv: 'Built systems before' })).rejects.toThrow('invalid or ungrounded');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://provider.example/v1/chat/completions');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', credentials: 'omit', headers: { Authorization: 'Bearer synthetic-key' } });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe('vendor/model:v2');
+  });
 });

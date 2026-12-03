@@ -39,6 +39,16 @@ describe('tailored CV generation', () => {
     expect(JSON.parse(api[1].body)).toEqual(fields);
   });
 
+  it('sends a custom request directly without redirects and rejects invalid output without fallback', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(providerOutput([{ text: '', evidence: null }]));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(generateTailoredDraft({ ...input, baseURL: 'https://provider.example/v1', model: 'vendor/model:v2' })).rejects.toThrow('complete, valid CV draft');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://provider.example/v1/chat/completions');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'error', credentials: 'omit', headers: { Authorization: 'Bearer synthetic-key' } });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe('vendor/model:v2');
+  });
+
   it('rejects an incomplete response even if its structured body is valid', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(providerOutput([supported], 'length')));
     await expect(generateTailoredDraft(input)).rejects.toThrow('complete, valid CV draft');

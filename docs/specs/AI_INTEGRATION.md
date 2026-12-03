@@ -2,6 +2,7 @@
 
 ## Connection types
 - `api`: user supplies an official API key (BYOK) and chooses a model. The key stays only in browser-local storage; it is never sent to or stored by the Lokr server.
+- `custom`: an owner-configured OpenAI-compatible base URL and model, stored with its API key in the browser only. Requests go directly to the configured endpoint; compatible endpoints must accept browser CORS and structured JSON output. Use HTTPS, or HTTP only for loopback. A custom endpoint receives the API key and the CV/job data disclosed for each task; its operator controls processing and retention. Redirects are rejected.
 - `cli`: official CLI installed and authenticated in **runner's** execution environment (e.g., Codex CLI, Claude Code) if documented integration supports it and terms permit. Lokr does not proxy/capture tokens or simulate a first-party web client.
 - `local`: optional Ollama/local inference adapter (P1, not required for first vertical slice).
 
@@ -34,7 +35,7 @@ Return a list of job criteria, per-criterion `status`: `supported` / `partial` /
 ## Tailoring
 LLM may suggest rewrites and ordering **without adding unverified claims**. Every concrete employment/education claim must trace to the source CV or explicit user edits. Any suspected new claim goes into an explicit `needs_review` field and must not be silently exported.
 
-The browser sends the reviewed CV text and saved job description directly to OpenAI only after disclosure and explicit consent. Each draft block may cite an exact excerpt of the reviewed CV. An excerpt is not proof that a rewrite is accurate. Blocks without evidence and owner edits require confirmation; the saved draft cannot be exported until the owner reviews the exact saved revision. The source CV is never modified.
+The browser sends the reviewed CV text and saved job description directly to the selected provider only after disclosure and explicit consent. Each draft block may cite an exact excerpt of the reviewed CV. An excerpt is not proof that a rewrite is accurate. Blocks without evidence and owner edits require confirmation; the saved draft cannot be exported until the owner reviews the exact saved revision. The source CV is never modified.
 
 ## Interview preparation
 Return staged questions with question text, rationale, key talking points, and suggested answer structure derived from job requirements and the candidate's verified CV. Support textual practice in MVP. The Huru-style interview stepper/camera/mic is inspiration, not necessarily MVP implementation.

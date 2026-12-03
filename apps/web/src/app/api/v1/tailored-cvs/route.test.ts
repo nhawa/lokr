@@ -77,6 +77,15 @@ describe('Tailored CV API', () => {
     expect(await invalid.json()).toMatchObject({ code: 'validation_failed', issues: [{ path: 'blocks', code: 'invalid_evidence' }] });
   });
 
+  it('accepts a compatible provider model identifier containing slash and colon', async () => {
+    const model = 'baidu/ernie-5.5-flash-preview:free';
+    repo.create.mockResolvedValueOnce({ ...draft, model });
+    const response = await createDraft(request('POST', { ...input, model }));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ model });
+    expect(repo.create).toHaveBeenCalledWith('owner_12345678', expect.any(String), { ...stored, model });
+  });
+
   it('rejects extra input, invalid text, excessive draft size, and missing confirmations', async () => {
     const oversized = Array.from({ length: 25 }, () => ({ text: 'x'.repeat(4000), evidence: null }));
     for (const invalid of [

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { getStoredOpenAIKey, listAIConnections, type AIConnectionSnapshot } from '../lib/ai-connections/client';
+import { getCustomAIConnection, type CustomAIConnection } from '../lib/ai-connections/custom';
 import { createInterviewSession, deleteInterviewSession, generateInterview, listInterviewSessions, saveInterviewAnswers, type InterviewResult, type InterviewSession } from '../lib/interview/client';
 import { getVersion, listResumes, listVersions } from '../lib/resumes/client';
 import { Button } from './ui/button';
@@ -19,6 +20,7 @@ async function loadSource<T>(path: string): Promise<T> {
 export function InterviewWorkspace() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [connections, setConnections] = useState<AIConnectionSnapshot[]>([]);
+  const [custom, setCustom] = useState<CustomAIConnection | null>(null);
   const [sessions, setSessions] = useState<InterviewSession[]>([]);
   const [applicationId, setApplicationId] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -26,6 +28,7 @@ export function InterviewWorkspace() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [consent, setConsent] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -40,22 +43,31 @@ export function InterviewWorkspace() {
   }, [dirty]);
   const canLeave = () => !dirty || window.confirm('Discard unsaved practice answers?');
 
-  const load = useCallback(() => Promise.all([
-    loadSource<{ data: Application[] }>('/api/v1/applications'), listAIConnections(), listInterviewSessions(),
-  ]), []);
+  const load = useCallback(async () => {
+    let savedCustom: CustomAIConnection | null;
+    try {
+      savedCustom = getCustomAIConnection();
+    } catch {
+      throw new Error('The saved custom AI connection could not be read. Correct or clear it in Settings, then retry.');
+    }
+    const [applicationList, savedConnections, history] = await Promise.all([
+      loadSource<{ data: Application[] }>('/api/v1/applications'), listAIConnections(), listInterviewSessions(),
+    ]);
+    return { applicationList, savedConnections, history, savedCustom };
+  }, []);
   useEffect(() => {
     let active = true;
-    void load().then(([applicationList, savedConnections, history]) => {
-      if (active) { setApplications(applicationList.data); setConnections(savedConnections); setSessions(history); }
-    }).catch(() => { if (active) setError('Could not load interview preparation. Please retry.'); })
+    void load().then(({ applicationList, savedConnections, history, savedCustom }) => {
+      if (active) { setApplications(applicationList.data); setConnections(savedConnections); setSessions(history); setCustom(savedCustom); }
+    }).catch(reason => { if (active) setLoadError(reason instanceof Error ? reason.message : 'Could not load interview preparation. Please retry.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [load]);
   const retryLoad = () => {
-    setLoading(true); setError('');
-    void load().then(([applicationList, savedConnections, history]) => {
-      setApplications(applicationList.data); setConnections(savedConnections); setSessions(history);
-    }).catch(() => setError('Could not load interview preparation. Please retry.'))
+    setLoading(true); setLoadError(''); setConsent(false);
+    void load().then(({ applicationList, savedConnections, history, savedCustom }) => {
+      setApplications(applicationList.data); setConnections(savedConnections); setSessions(history); setCustom(savedCustom);
+    }).catch(reason => setLoadError(reason instanceof Error ? reason.message : 'Could not load interview preparation. Please retry.'))
       .finally(() => setLoading(false));
   };
 
@@ -65,13 +77,13 @@ export function InterviewWorkspace() {
     setNotice('Interview session saved.');
   }
   async function generate() {
-    if (busy || !consent || !applicationId || !connection?.model || !canLeave()) return;
+    const model = custom?.model ?? connection?.model;
+    if (busy || !consent || !applicationId || !model || !canLeave()) return;
     setBusy(true); setError(''); setNotice(''); setConsent(false);
     try {
       const application = applications.find(item => item.id === applicationId);
       if (!application) throw new Error('Select an application.');
-      const key = getStoredOpenAIKey();
-      if (!key) throw new Error('No OpenAI key is stored in this browser. Configure it in AI settings.');
+      const key = custom?.apiKey ?? getStoredOpenAIKey();
       const [jobList, resumes] = await Promise.all([
         loadSource<{ data: { id: string; description: string }[] }>('/api/v1/jobs'), listResumes(),
       ]);
@@ -84,8 +96,14 @@ export function InterviewWorkspace() {
       if (version.extractionStatus !== 'ready' || version.reviewStatus !== 'reviewed' || !version.content) throw new Error('Review the application CV version before preparing an interview.');
       const cv = version.content.source === 'owner_edit' ? version.content.editedText : version.content.parsedText;
       if (!cv?.trim() || !job.description.trim()) throw new Error('The application needs a nonempty job description and reviewed CV.');
-      const result = await generateInterview({ key, model: connection.model, job: job.description, cv });
-      const value = { applicationId, model: connection.model, result };
+      const current = getCustomAIConnection();
+      if (current?.baseURL !== custom?.baseURL || current?.model !== custom?.model || current?.apiKey !== custom?.apiKey) {
+        setCustom(current);
+        throw new Error('AI provider settings changed. Review the destination and consent again.');
+      }
+      if (!key) throw new Error('No AI provider key is stored in this browser. Configure it in AI settings.');
+      const result = await generateInterview({ key, model, baseURL: custom?.baseURL, job: job.description, cv });
+      const value = { applicationId, model, result };
       setPending(value);
       await persistPending(value);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Interview preparation failed.'); }
@@ -121,19 +139,19 @@ export function InterviewWorkspace() {
 
   return <>
     <header className="page-heading"><div><h1>Interview preparation</h1><p className="finding">Prepare and practice using a saved application.</p></div></header>
-    {loading ? <p role="status">Loading interview preparation…</p> : <>
+    {loading ? <p role="status">Loading interview preparation…</p> : loadError ? <div role="alert"><p>{loadError}</p><Button type="button" variant="secondary" onClick={retryLoad}>Retry loading</Button></div> : <>
       <Card><CardHeader><CardTitle>Prepare questions</CardTitle></CardHeader><CardContent>
         {!applications.length && <p>No applications found. <a href="#/applications/new">Create an application</a> first.</p>}
-        {!connection && <p>Configure an OpenAI model and key in AI settings first.</p>}
+        {!custom && !connection && <p>Configure an AI model and key in AI settings first.</p>}
         <div className="entry-form">
           <label className="form-field">Application<select value={applicationId} disabled={busy} onChange={event => { setApplicationId(event.target.value); setConsent(false); }}><option value="">Select an application</option>{applications.map(item => <option key={item.id} value={item.id}>{item.job.title} · {item.job.company} · {item.resume.label} v{item.resume.version}</option>)}</select></label>
-          <p>With your consent, the full saved job description and this application’s reviewed CV text are sent directly from your browser to OpenAI{connection?.model ? ` using ${connection.model}` : ''}. They leave your machine and OpenAI’s terms apply. Your API key remains in browser storage and is not sent to the Lokr server; browser scripts and extensions can access it. Generated questions, evidence excerpts, and practice answers are saved by Lokr.</p>
-          <label><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} /> I consent to sending this application’s job description and reviewed CV to OpenAI for interview preparation.</label>
-          <Button type="button" disabled={busy || !applicationId || !connection || !consent || !!pending} onClick={() => void generate()}>Generate questions</Button>
+          <p>With your consent, the full saved job description and this application’s reviewed CV text are sent directly from your browser to {custom ? 'your custom AI provider' : 'OpenAI'} at {custom?.baseURL ?? 'https://api.openai.com/v1'} using model {custom?.model ?? connection?.model ?? '(not configured)'}. They leave your machine and {custom ? 'your provider’s' : 'OpenAI’s'} processing and retention terms apply. Your API key remains in browser storage and is not sent to the Lokr server; browser scripts and extensions can access it. Generated questions, evidence excerpts, and practice answers are saved by Lokr.</p>
+          <label><input type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} /> I consent to sending this application’s job description and reviewed CV to {custom ? 'this provider' : 'OpenAI'} for interview preparation.</label>
+          <Button type="button" disabled={busy || !applicationId || !(custom || connection) || !consent || !!pending} onClick={() => void generate()}>Generate questions</Button>
         </div>
-        {pending && <div><p>Questions were generated but could not be saved. Retry saving without another OpenAI request, or discard them.</p><Button type="button" disabled={busy} onClick={() => void retryPending()}>Retry saving questions</Button> <Button type="button" variant="secondary" disabled={busy} onClick={() => setPending(null)}>Discard generated questions</Button></div>}
+        {pending && <div><p>Questions were generated but could not be saved. Retry saving without another AI provider request, or discard them.</p><Button type="button" disabled={busy} onClick={() => void retryPending()}>Retry saving questions</Button> <Button type="button" variant="secondary" disabled={busy} onClick={() => setPending(null)}>Discard generated questions</Button></div>}
       </CardContent></Card>
-      {busy && <p role="status">Working…</p>}{notice && <p role="status">{notice}</p>}{error && <div role="alert"><p>{error}</p>{!applications.length && <Button type="button" variant="secondary" onClick={retryLoad}>Retry loading</Button>}</div>}
+      {busy && <p role="status">Working…</p>}{notice && <p role="status">{notice}</p>}{error && <div role="alert"><p>{error}</p></div>}
       <Card><CardHeader><CardTitle>Saved interview sessions</CardTitle></CardHeader><CardContent>
         {!sessions.length ? <p>No saved interview sessions yet.</p> : <ul>{sessions.map(session => { const application = applications.find(item => item.id === session.applicationId); return <li key={session.id}><p>{application ? `${application.job.title} · ${application.job.company} · ${application.resume.label} v${application.resume.version}` : 'Application unavailable'} · {session.model} · {new Date(session.createdAt).toLocaleString()}</p><Button type="button" variant="secondary" disabled={busy} onClick={() => { if (session.id !== selectedId && canLeave()) { setSelectedId(session.id); setAnswers(session.answers); setError(''); setNotice(''); } }}>Open session</Button> <Button type="button" variant="secondary" disabled={busy} onClick={() => void removeSession(session)}>Delete session</Button></li>; })}</ul>}
       </CardContent></Card>

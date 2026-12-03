@@ -24,7 +24,7 @@ export const createTailoredDraftSchema = z.object({
   resumeId: opaqueIdSchema,
   resumeVersionId: opaqueIdSchema,
   sourceRevision: revisionTokenSchema,
-  model: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/, 'Expected a model identifier.'),
+  model: z.string().trim().regex(/^[A-Za-z0-9~][A-Za-z0-9_.:/@+~-]{0,199}$/, 'Expected a model identifier.'),
   consent: z.literal(true),
   blocks: tailoredBlocksSchema,
 }).strict();

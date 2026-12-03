@@ -4,11 +4,15 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 
 import { getStoredOpenAIKey, listAIConnections, saveOpenAIConnection, testAIConnection, type AIConnectionSnapshot } from '../lib/ai-connections/client';
+import { deleteCustomAIConnection, getCustomAIConnection } from '../lib/ai-connections/custom';
+import { CustomAISettingsForm } from './custom-ai-settings-card';
 import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
 const defaultModel = 'gpt-4.1-mini';
+const openRouterURL = 'https://openrouter.ai/api/v1';
+type Provider = 'openai' | 'openrouter' | 'custom';
 
 function connectionStatus(status: 'succeeded' | 'failed' | null, hasLocalKey: boolean): string {
   if (!hasLocalKey) return 'Not connected';
@@ -18,6 +22,8 @@ function connectionStatus(status: 'succeeded' | 'failed' | null, hasLocalKey: bo
 }
 
 export function ByokSettingsCard(): React.ReactNode {
+  const [provider, setProvider] = useState<Provider>('openai');
+  const [customActive, setCustomActive] = useState(false);
   const [connection, setConnection] = useState<AIConnectionSnapshot | null>(null);
   const [model, setModel] = useState(defaultModel);
   const [apiKey, setApiKey] = useState('');
@@ -44,6 +50,15 @@ export function ByokSettingsCard(): React.ReactNode {
   }
 
   useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const custom = getCustomAIConnection();
+        if (custom) { setCustomActive(true); setProvider(custom.baseURL === openRouterURL ? 'openrouter' : 'custom'); }
+      } catch {
+        setCustomActive(true);
+        setProvider('custom');
+      }
+    });
     queueMicrotask(() => { void refresh(); });
     function onStorage(event: StorageEvent): void {
       if (event.storageArea === window.localStorage && (event.key === 'lokr.ai.openai.api-key' || event.key === null)) {
@@ -65,6 +80,8 @@ export function ByokSettingsCard(): React.ReactNode {
     setTestStatus(null);
     try {
       const savedConnection = await saveOpenAIConnection({ model, apiKey, privacyConsent: true });
+      deleteCustomAIConnection();
+      setCustomActive(false);
       setConnection(savedConnection);
       setApiKey('');
       setHasLocalKey(true);
@@ -102,15 +119,17 @@ export function ByokSettingsCard(): React.ReactNode {
   return <Card id="settings-byok" className="settings-byok" role="region" aria-labelledby="settings-byok-title">
     <CardHeader><CardTitle id="settings-byok-title">AI provider (BYOK)</CardTitle></CardHeader>
     <CardContent>
-      <p className="muted">Use your own official OpenAI API key. The key stays in this browser&apos;s local storage and is never sent to or stored by the server.</p>
+      <p className="muted">Use your own API key. The key stays in this browser&apos;s local storage and is never sent to or stored by the server.</p>
       <p className="muted">Browser scripts and extensions with access to this site may be able to read your saved key. Only use this option on a browser you trust.</p>
       <label className="form-field">
         Provider
-        <select aria-label="AI provider" value="openai" disabled>
+        <select aria-label="AI provider" value={provider} disabled={busy} onChange={event => { setProvider(event.target.value as Provider); setError(''); setNotice(''); setConsented(false); }}>
           <option value="openai">OpenAI API (BYOK)</option>
-          <option value="codex" disabled>Codex CLI — unavailable</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="custom">Custom OpenAI-compatible</option>
         </select>
       </label>
+      {provider === 'openai' ? <>
       <label className="form-field">
         Model
         <input aria-label="AI model" value={model} onChange={(event) => setModel(event.target.value)} placeholder={defaultModel} disabled={busy} />
@@ -132,11 +151,14 @@ export function ByokSettingsCard(): React.ReactNode {
       </fieldset>
       {error && <Alert variant="destructive" className="status-alert"><CircleAlert size={16} aria-hidden="true" /><AlertDescription>{error}</AlertDescription></Alert>}
       {notice && <Alert className="status-alert"><CheckCircle2 size={16} aria-hidden="true" /><AlertDescription>{notice}</AlertDescription></Alert>}
+      {customActive && <p className="muted">Another provider remains active until you save or activate OpenAI.</p>}
       <div className="settings-actions">
         <Button variant="secondary" onClick={() => void refresh()} disabled={busy}><RefreshCw size={16} aria-hidden="true" />Refresh status</Button>
         <Button variant="secondary" onClick={() => void save()} disabled={busy || !apiKey || !consented}>{busy && <LoaderCircle className="animate-spin" size={16} aria-hidden="true" />}Save API key locally</Button>
+        {customActive && hasLocalKey && connection?.model && <Button variant="secondary" onClick={() => { deleteCustomAIConnection(); setCustomActive(false); setNotice('OpenAI activated in this browser.'); }} disabled={busy}>Use saved OpenAI connection</Button>}
         <Button onClick={() => void testConnection()} disabled={busy || !connection?.model || !hasLocalKey}>Test saved model</Button>
       </div>
+      </> : <CustomAISettingsForm key={provider} provider={provider} onActiveChange={setCustomActive} />}
     </CardContent>
   </Card>;
 }

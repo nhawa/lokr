@@ -45,7 +45,7 @@ flowchart LR
     F --> G[Monitor progress]
 ```
 
-To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed CV version and consent to send its text and the job description directly to OpenAI from your browser. Review the evidence and correct or confirm every claim before downloading a PDF. Saving or exporting a draft never changes your original CV.
+To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed CV version and consent to send its text and the job description directly to the selected provider from your browser. Review the evidence and correct or confirm every claim before downloading a PDF. Saving or exporting a draft never changes your original CV.
 
 ## AI Integrations
 
@@ -61,6 +61,8 @@ Lokr is designed around a **provider-agnostic AI Gateway**. Resume matching, res
 **A subscription is not the same as API access.** Whether a CLI-backed subscription can be used depends on its official supported interfaces and terms. Lokr will not scrape session cookies, extract authentication tokens, or impersonate first-party clients.
 
 The optional **AI Runner** will execute only explicitly supported CLI integrations in a restricted environment, separate from the web application. Non-AI functionality and API-based connections must remain usable without this runner.
+
+In Settings → **AI provider (BYOK)**, choose OpenRouter or Custom OpenAI-compatible. For OpenRouter, enter a model such as `baidu/ernie-5.5-flash-preview:free`; for custom providers, also enter the base URL. The endpoint, model, and key remain in the current browser; requests go directly to that endpoint and require browser CORS and JSON-schema response support. Choose only a provider you trust: it receives the key and task data. HTTPS is required except for local loopback addresses. Select OpenAI and activate its saved connection to switch back.
 
 See [AI Integration Specification](docs/specs/AI_INTEGRATION.md), [AI Connectivity ADR](docs/adr/002-ai-connectivity.md), and [Security Model](docs/SECURITY.md).
 

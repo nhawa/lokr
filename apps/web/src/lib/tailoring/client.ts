@@ -71,14 +71,14 @@ const responseSchema = z.object({ choices: z.array(z.object({
 })).length(1) });
 const maxResponseBytes = 512 * 1024;
 
-export async function generateTailoredDraft(input: { key: string; model: string; job: string; cv: string; consent: true }): Promise<TailoredBlock[]> {
-  if (input.consent !== true) throw new Error('Consent is required before sending CV text to OpenAI.');
+export async function generateTailoredDraft(input: { key: string; model: string; baseURL?: string; job: string; cv: string; consent: true }): Promise<TailoredBlock[]> {
+  if (input.consent !== true) throw new Error('Consent is required before sending CV text to the provider.');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60_000);
   try {
     let response: Response;
     try {
-      response = await fetch('https://api.openai.com/v1/chat/completions', {
+      response = await fetch(`${input.baseURL ?? 'https://api.openai.com/v1'}/chat/completions`, {
         method: 'POST', signal: controller.signal, credentials: 'omit', redirect: 'error', cache: 'no-store',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.key}` },
         body: JSON.stringify({
@@ -91,10 +91,10 @@ export async function generateTailoredDraft(input: { key: string; model: string;
         }),
       });
     } catch {
-      throw new Error(controller.signal.aborted ? 'OpenAI request timed out.' : 'Could not reach OpenAI from this browser.');
+      throw new Error(controller.signal.aborted ? 'AI provider request timed out.' : 'Could not reach the AI provider from this browser.');
     }
-    if (!response.ok) throw new Error(`OpenAI request failed (HTTP ${response.status}). Check your key, model, and quota.`);
-    if (!response.body) throw new Error('OpenAI returned an empty response.');
+    if (!response.ok) throw new Error(`AI provider request failed (HTTP ${response.status}). Check your key, model, and quota.`);
+    if (!response.body) throw new Error('AI provider returned an empty response.');
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -107,14 +107,14 @@ export async function generateTailoredDraft(input: { key: string; model: string;
         size += value.byteLength;
         if (size > maxResponseBytes) {
           controller.abort();
-          throw new Error('OpenAI response was too large.');
+          throw new Error('AI provider response was too large.');
         }
         body += decoder.decode(value, { stream: true });
       }
       body += decoder.decode();
     } catch (reason) {
       if (size > maxResponseBytes) throw reason;
-      throw new Error(controller.signal.aborted ? 'OpenAI request timed out.' : 'Could not read the OpenAI response.');
+      throw new Error(controller.signal.aborted ? 'AI provider request timed out.' : 'Could not read the AI provider response.');
     } finally { reader.releaseLock(); }
 
     try {
@@ -122,6 +122,6 @@ export async function generateTailoredDraft(input: { key: string; model: string;
       const { blocks } = generatedSchema.parse(JSON.parse(choices[0].message.content));
       return blocks.map(block => block.evidence !== null && !input.cv.includes(block.evidence)
         ? { text: block.text, evidence: null } : block);
-    } catch { throw new Error('OpenAI did not return a complete, valid CV draft. No draft was created.'); }
+    } catch { throw new Error('AI provider did not return a complete, valid CV draft. No draft was created.'); }
   } finally { clearTimeout(timer); }
 }
