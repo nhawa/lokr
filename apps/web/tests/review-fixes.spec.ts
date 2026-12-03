@@ -72,6 +72,36 @@ const version = (id: string, resume: string, text?: string) => ({
   createdAt: timestamp, updatedAt: timestamp,
 });
 
+test('displays the active source instead of a retained inactive edit', async ({ page }) => {
+  let source: 'parsed' | 'owner_edit' = 'parsed';
+  let reviewed = false;
+  const detail = () => ({
+    ...version(versionId, resumeId, extractedText),
+    reviewStatus: reviewed ? 'reviewed' : 'needs_review',
+    content: { parsedText: extractedText, editedText: secondText, source, revision: 'revision_1', reviewedAt: reviewed ? timestamp : null },
+  });
+  await page.route('**/api/v1/resumes**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/cv-enrichment-artifacts')) return route.fulfill({ json: [] });
+    if (path === '/api/v1/resumes') return route.fulfill({ json: { data: [summary(resumeId, versionId, 'sample.pdf')], page: {} } });
+    if (path.endsWith('/versions')) return route.fulfill({ json: { data: [detail()] } });
+    if (path.endsWith('/review')) reviewed = true;
+    return route.fulfill({ json: detail() });
+  });
+  await page.goto(`/#/cv/${versionId}`);
+  const editor = page.getByLabel('CV source (Markdown)');
+  await expect(editor).toHaveValue(extractedText);
+  await page.getByRole('button', { name: 'Mark as reviewed' }).click();
+  await expect(page.locator('#cv-preview')).toContainText('Reviewed');
+  await expect(editor).toHaveValue(extractedText);
+  source = 'owner_edit';
+  await page.reload();
+  await expect(editor).toHaveValue(secondText);
+  source = 'parsed';
+  await page.reload();
+  await expect(editor).toHaveValue(extractedText);
+});
+
 test('reprocessing previews a separate candidate and protects unsaved changes', async ({ page }) => {
   const candidateId = 'version_candidate_1';
   const candidateText = '# Reprocessed\n\n- **New** extraction';
