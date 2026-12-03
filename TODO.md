@@ -1,0 +1,5 @@
+- [x] **Saved jobs:** create, edit, view and archive manually entered jobs in PostgreSQL; jobs remain separate from applications. Related: [API contract](docs/specs/API_CONTRACT.md).
+
+- [x] **P0 — Isolated document parsing:** PDF/DOCX parsing runs in a restricted parser service with resource limits, authenticated local IPC, and no network or CV-volume access. Synthetic PDF/DOCX and Compose isolation/recovery checks passed. Related: [Security](docs/SECURITY.md), [Architecture](docs/ARCHITECTURE.md).
+- [x] **Worker startup and lease recovery:** the standard worker command needs no `NODE_OPTIONS`, stays active while idle, and recovers expired leases with bounded retries. Related: [Architecture](docs/ARCHITECTURE.md), [Data model](docs/specs/DATA_MODEL.md).
+- [x] **Application tracking and dashboard:** owner-scoped persistent APIs cover application creation, status, notes, history, explicit next actions, counts, activity, and dashboard tasks. UI modules pass 25/25 with mocked APIs; real API/Compose evidence is recorded separately. Related: [PRD](docs/PRD.md), [API contract](docs/specs/API_CONTRACT.md), [Data model](docs/specs/DATA_MODEL.md).

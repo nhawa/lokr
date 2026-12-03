@@ -6,7 +6,15 @@
 - Scaffold app, lockfiles, migrations, authentication, app/data volumes, healthcheck, test runner, CI. Database workspace configuration, migration runner, Compose baseline and single-owner authentication are implemented; remaining M0 release requirements are pending.
 
 ## Stage 1 — Local core vertical slice
-CV upload/extract/review; jobs CRUD; application state and history; dashboard. Add fixtures and E2E happy path.
+- CV extraction/review, jobs, persistent applications and dashboard. The job/application/dashboard path is implemented; remaining release and AI gates are tracked below.
+
+## Current implementation status
+
+- Applications persist status changes, notes, event history, and explicit next actions through owner-scoped APIs.
+- The dashboard reads application counts, recent activity, and outstanding next actions from the owner-scoped API.
+- Latest UI verification: `workspace.spec.ts` and `applications.spec.ts`, 25/25 passed; web typecheck passed. These Playwright UI tests use mocked API responses; real API and Compose evidence are tracked separately.
+- Compose upgrade completed: PostgreSQL and private resume-volume backups created; migrations 011–013 applied; app, parser, and worker rebuilt and restarted. PostgreSQL and parser are healthy. In-container GET `/` and `/api/auth/status` both returned HTTP 200; auth status reports initialized but unauthenticated.
+- AI-backed matching, tailoring, interview generation, and remaining release gates are not complete.
 
 ## Stage 2 — AI Gateway and API BYOK
 Define interface and schemas, encrypted connection settings, API provider adapter, job status and retries, safe scoring rubric and citations to CV evidence.

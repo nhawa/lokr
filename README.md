@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** The self-hosted stack includes owner setup/login, a restricted resume parser, an extraction worker, PostgreSQL, and explicit migrations. The full application workflow is not implemented; this is not production-ready.
+> **Project status: MVP v0.1 — under development.** The self-hosted stack includes owner setup/login, isolated resume parsing, an extraction worker, PostgreSQL, and explicit migrations. Resume, job, application-tracking, and dashboard foundations are implemented; AI-powered workflow and release hardening remain incomplete. This is not production-ready.
 
 ## Why Lokr?
 
@@ -18,18 +18,18 @@ Lokr aims to make that workflow easier while keeping you in control:
 - **Privacy-focused:** Store resumes and application records locally. Sending data to external AI providers must be explicit and transparent.
 - **Human-reviewed output:** AI helps analyze and draft content, but you remain responsible for reviewing resumes and submitting applications.
 
-## Planned MVP Features
+## MVP feature status
 
-| Feature | What it will do |
+| Feature | Current status |
 | --- | --- |
-| **Resume Manager** | Upload PDF/DOCX resumes, extract and review text, and manage resume versions. |
-| **Job Manager** | Save job opportunities, company details, source links, and job descriptions. |
-| **Application Tracker** | Track stages, dates, notes, next steps, and application history. |
-| **AI Resume Matching** | Compare a resume against a job description and explain strengths, relevant evidence, and skill gaps. |
-| **Tailored Resumes** | Generate a job-specific draft that users can review, edit, and export as PDF. |
-| **Interview Preparation** | Generate role-specific questions, talking points, and text-based answer frameworks. |
-| **Dashboard** | See application status counts, recent activity, and an overview of the job search. |
-| **AI Settings** | Configure connections, select a provider/model where supported, test connectivity, and understand errors. |
+| **Resume Manager** | Implemented: private PDF/DOCX uploads, extraction, review, and version history. |
+| **Job Manager** | Implemented: save and manage job opportunities separately from applications. |
+| **Application Tracker** | Implemented: persistent stages, notes, history, and explicit next actions. |
+| **AI Resume Matching** | Not implemented: provider-backed analysis and evidence-linked scoring remain planned. |
+| **Tailored Resumes** | Partial: editable draft and export UI exist; AI generation and complete source-review/export flow remain unfinished. |
+| **Interview Preparation** | Partial: manual text practice exists; generated, CV-grounded preparation remains planned. |
+| **Dashboard** | Implemented: application counts, recent activity, and outstanding next actions. |
+| **AI Settings** | Partial: BYOK settings and privacy disclosures exist; provider-backed task execution remains unfinished. |
 
 > **Important:** Resume-match ratings are explainable **heuristics**, not official applicant tracking system (ATS) scores or promises of interview success. Lokr must not invent qualifications, experience, or achievements when tailoring a resume.
 
