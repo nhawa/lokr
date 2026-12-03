@@ -6,6 +6,8 @@ export { getDatabaseEnvironment } from './env';
 export type { DatabaseEnvironment } from './env';
 export { AIConnectionRepository } from './ai-connection-repository';
 export type { AIConnectionSnapshot, SaveAIConnectionSnapshot, WorkerAIConnectionSnapshot } from './ai-connection-repository';
+export { AiMatchTaskRepository } from './ai-match-task-repository';
+export type { AiMatchTaskSnapshot, AiMatchFailureCode } from './ai-match-task-repository';
 export { JobRepository } from './job-repository';
 export type { Job, JobInput } from './job-repository';
 export { ApplicationRepository } from './application-repository';

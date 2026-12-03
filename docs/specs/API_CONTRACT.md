@@ -36,6 +36,15 @@ Supported codes: `malformed_request` (400), `validation_failed` (400), `export_r
 
 `POST /api/v1/cv-enrichment-jobs/local-import-manifest` issues a local-import manifest for an owned, reviewed source version. The request is `{ resumeId, resumeVersionId, revision }`; unknown fields, paths, credentials, text, and client-supplied expiry values are rejected. The server creates a pending `local_import` job bound to the source revision and SHA-256 text hash, generates a cryptographically random nonce, persists only its SHA-256 hash and a fixed 15-minute expiry, and returns `{ jobId, nonce, expiresAt, source: { resumeId, resumeVersionId, revision, textHash } }`. The response contains no CV text, filesystem paths, stored nonce hash, or credentials.
 
+
+## AI match tasks v1
+
+`POST /api/v1/ai-match-tasks` requires a trusted authenticated session and accepts `{ "jobId", "resumeId", "resumeVersionId", "model", "consent": true }`. It creates an owner-scoped `pending` history record only when the job and ready, reviewed CV version belong to the owner. The browser invokes OpenAI directly; this endpoint never receives the CV text, job description, or API key.
+
+The browser completes a task with `PATCH /api/v1/ai-match-tasks/{id}` and `{ "result": { "criteria": [...] } }`, or marks it failed with `{ "failureCode": "provider_error" | "timeout" | "network_error" | "invalid_response" | "internal_error" | "interrupted" }`. The server verifies quoted job requirements and CV evidence against the currently stored owner data, recomputes the deterministic heuristic score, and only accepts a transition from `pending`. Provider bodies and exception details are not stored. `GET /api/v1/ai-match-tasks` returns the newest 50 owner-scoped records; it marks pending tasks older than two minutes as failed with `failureCode: "interrupted"` because browser-direct tasks have no server worker. `DELETE /api/v1/ai-match-tasks/{id}` deletes one owner's history record.
+
+Each history record contains task/source identifiers, job and CV labels/version, model, `pending`/`completed`/`failed` status, validated criteria and exact quoted evidence on success, score, safe failure code, and timestamps. It never includes source CV text, job description, API keys, or raw provider responses. Quoted evidence is private data retained in PostgreSQL until the owner deletes the record.
+
 ## Jobs v1
 
 Jobs are saved opportunities, distinct from applications. `GET /api/v1/jobs` returns `{ "data": [{ "id", "title", "company", "description", "sourceUrl" }] }` for the authenticated owner, excluding archived jobs. `POST /api/v1/jobs` accepts `{ "title", "company", "description", "sourceUrl" }` and returns the created job (201). `PATCH /api/v1/jobs/{id}` accepts those fields, wholly or partially, and returns the updated job. `DELETE /api/v1/jobs/{id}` archives the job and returns 204. Missing, archived, and other owners' jobs return 404.

@@ -122,9 +122,9 @@ Read the [Architecture](docs/ARCHITECTURE.md), [Data Model](docs/specs/DATA_MODE
 - [x] Define the self-hosted, single-user MVP scope.
 - [x] Lock the technology stack and modular-monolith approach.
 - [x] Document the AI Gateway contract and AI Runner security constraints.
-- [ ] **Foundation:** Scaffold Next.js, PostgreSQL/Drizzle, Docker Compose, local authentication, and CI.
-- [ ] **Core workflow:** Implement resume management, saved jobs, application tracking, and dashboard.
-- [ ] **AI API:** Implement BYOK, explainable resume matching, and robust error handling.
+- [ ] **Foundation:** Scaffold Next.js, PostgreSQL/Drizzle, Docker Compose, local authentication, and CI; core stack/auth are implemented, deployment/release verification remains open.
+- [ ] **Core workflow:** Implement resume management, saved jobs, application tracking, and dashboard; major persistence/UI paths are implemented, full acceptance remains open.
+- [ ] **AI API:** Browser-local BYOK and consented heuristic matching with persistent history are implemented; verify live provider behavior and finish remaining AI error/reliability gates.
 - [ ] **CLI proof of concept:** Validate Codex/Claude Code compatibility, execution isolation, and provider terms.
 - [ ] **AI features:** Build reviewable tailored resumes, PDF export, and interview preparation.
 - [ ] **Release readiness:** Complete end-to-end tests, backup/restore guidance, setup documentation, and security review.
@@ -184,7 +184,7 @@ docker compose --env-file .env -f deploy/self-hosted/compose.yaml exec -T db \
   sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > lokr.dump
 ```
 
-Restore into an existing database:
+Restore into a fresh, empty database with the same database user. `--clean` only removes objects in the archive; it does not guarantee removal of unrelated objects in an existing database.
 
 ```bash
 cat lokr.dump | docker compose --env-file .env -f deploy/self-hosted/compose.yaml exec -T db \
@@ -200,7 +200,7 @@ docker run --rm -v lokr_resume-files:/data -v "$PWD":/backup alpine \
   tar czf /backup/lokr-resume-files.tar.gz -C /data .
 ```
 
-Restore only after stopping both the Lokr app and worker, and after restoring the matching database backup:
+Restore into a fresh, empty resume-files volume only after stopping both the Lokr app and worker and restoring the matching database backup. Do not extract over an existing volume: files absent from the archive would remain. Confirm the actual volume name for your Compose project; `lokr_resume-files` below is an example.
 
 ```bash
 docker run --rm -v lokr_resume-files:/data -v "$PWD":/backup alpine \

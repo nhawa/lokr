@@ -10,11 +10,11 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
 const defaultModel = 'gpt-4.1-mini';
 
-function connectionStatus(connection: AIConnectionSnapshot | null, hasLocalKey: boolean): string {
+function connectionStatus(status: 'succeeded' | 'failed' | null, hasLocalKey: boolean): string {
   if (!hasLocalKey) return 'Not connected';
-  if (connection?.lastTestStatus === 'succeeded') return 'Connected';
-  if (connection?.lastTestStatus === 'failed') return 'Connection needs attention';
-  return 'Key saved locally · not tested';
+  if (status === 'succeeded') return 'Model access verified in this browser';
+  if (status === 'failed') return 'Connection test failed in this browser';
+  return 'Key saved locally · not tested in this session';
 }
 
 export function ByokSettingsCard(): React.ReactNode {
@@ -23,12 +23,15 @@ export function ByokSettingsCard(): React.ReactNode {
   const [apiKey, setApiKey] = useState('');
   const [hasLocalKey, setHasLocalKey] = useState(() => Boolean(getStoredOpenAIKey()));
   const [consented, setConsented] = useState(false);
+  const [testStatus, setTestStatus] = useState<'succeeded' | 'failed' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   async function refresh(): Promise<void> {
     setError('');
+    setNotice('');
+    setTestStatus(null);
     try {
       const connections = await listAIConnections();
       const activeConnection = connections.find((item) => item.isDefault) ?? connections[0] ?? null;
@@ -42,6 +45,15 @@ export function ByokSettingsCard(): React.ReactNode {
 
   useEffect(() => {
     queueMicrotask(() => { void refresh(); });
+    function onStorage(event: StorageEvent): void {
+      if (event.storageArea === window.localStorage && (event.key === 'lokr.ai.openai.api-key' || event.key === null)) {
+        setHasLocalKey(Boolean(getStoredOpenAIKey()));
+        setNotice('');
+        setTestStatus(null);
+      }
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   async function save(): Promise<void> {
@@ -50,6 +62,7 @@ export function ByokSettingsCard(): React.ReactNode {
     setBusy(true);
     setError('');
     setNotice('');
+    setTestStatus(null);
     try {
       const savedConnection = await saveOpenAIConnection({ model, apiKey, privacyConsent: true });
       setConnection(savedConnection);
@@ -57,6 +70,7 @@ export function ByokSettingsCard(): React.ReactNode {
       setHasLocalKey(true);
       setNotice('API key saved in this browser only.');
     } catch (reason) {
+      setHasLocalKey(Boolean(getStoredOpenAIKey()));
       setError(reason instanceof Error ? reason.message : 'The AI connection could not be saved.');
     } finally {
       setBusy(false);
@@ -64,16 +78,21 @@ export function ByokSettingsCard(): React.ReactNode {
   }
 
   async function testConnection(): Promise<void> {
-    if (busy || !connection || !hasLocalKey) return;
+    if (busy || !connection?.model || !hasLocalKey) return;
 
     setBusy(true);
     setError('');
     setNotice('');
+    setTestStatus(null);
+    const testedKey = getStoredOpenAIKey();
     try {
-      const testedConnection = await testAIConnection(connection.id);
-      setConnection(testedConnection);
-      setNotice(testedConnection.lastTestStatus === 'succeeded' ? 'Connection test succeeded.' : 'Connection test failed. Check the API key and try again.');
+      await testAIConnection(connection.model);
+      if (getStoredOpenAIKey() !== testedKey) return;
+      setTestStatus('succeeded');
+      setNotice('OpenAI confirmed access to the saved model from this browser.');
     } catch (reason) {
+      if (getStoredOpenAIKey() !== testedKey) return;
+      setTestStatus('failed');
       setError(reason instanceof Error ? reason.message : 'The connection test could not be completed.');
     } finally {
       setBusy(false);
@@ -84,6 +103,7 @@ export function ByokSettingsCard(): React.ReactNode {
     <CardHeader><CardTitle id="settings-byok-title">AI provider (BYOK)</CardTitle></CardHeader>
     <CardContent>
       <p className="muted">Use your own official OpenAI API key. The key stays in this browser&apos;s local storage and is never sent to or stored by the server.</p>
+      <p className="muted">Browser scripts and extensions with access to this site may be able to read your saved key. Only use this option on a browser you trust.</p>
       <label className="form-field">
         Provider
         <select aria-label="AI provider" value="openai" disabled>
@@ -101,7 +121,7 @@ export function ByokSettingsCard(): React.ReactNode {
         <small>{hasLocalKey ? 'A key is saved only in this browser. Enter a new key to replace it.' : 'Enter a key only when you are ready to save it in this browser.'}</small>
       </label>
       <dl className="key-values">
-        <div><dt>Connection</dt><dd>{connectionStatus(connection, hasLocalKey)}</dd></div>
+        <div><dt>Connection</dt><dd>{connectionStatus(testStatus, hasLocalKey)}</dd></div>
         <div><dt>Stored key</dt><dd>{hasLocalKey ? 'This browser only' : 'Not configured'}</dd></div>
         <div><dt>Data sharing</dt><dd>No CV or job data is sent until you explicitly run an AI task.</dd></div>
       </dl>
@@ -115,7 +135,7 @@ export function ByokSettingsCard(): React.ReactNode {
       <div className="settings-actions">
         <Button variant="secondary" onClick={() => void refresh()} disabled={busy}><RefreshCw size={16} aria-hidden="true" />Refresh status</Button>
         <Button variant="secondary" onClick={() => void save()} disabled={busy || !apiKey || !consented}>{busy && <LoaderCircle className="animate-spin" size={16} aria-hidden="true" />}Save API key locally</Button>
-        <Button onClick={() => void testConnection()} disabled={busy || !connection || !hasLocalKey}>Test connection</Button>
+        <Button onClick={() => void testConnection()} disabled={busy || !connection?.model || !hasLocalKey}>Test saved model</Button>
       </div>
     </CardContent>
   </Card>;

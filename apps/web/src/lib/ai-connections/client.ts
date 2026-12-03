@@ -35,7 +35,7 @@ export async function listAIConnections(): Promise<AIConnectionSnapshot[]> {
 }
 
 export function getStoredOpenAIKey(): string {
-  return window.localStorage.getItem(openAIKeyStorageKey) ?? '';
+  return typeof window === 'undefined' ? '' : window.localStorage.getItem(openAIKeyStorageKey) ?? '';
 }
 
 export function saveOpenAIConnection(input: { model: string; apiKey: string; privacyConsent: true }): Promise<AIConnectionSnapshot> {
@@ -48,6 +48,30 @@ export function saveOpenAIConnection(input: { model: string; apiKey: string; pri
   });
 }
 
-export function testAIConnection(connectionId: string): Promise<AIConnectionSnapshot> {
-  return request(`/${connectionId}/test`, { method: 'POST' });
+export async function testAIConnection(model: string): Promise<void> {
+  const apiKey = getStoredOpenAIKey();
+  if (!apiKey) throw new AIConnectionApiError('No OpenAI API key is saved in this browser.');
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch(`https://api.openai.com/v1/models/${encodeURIComponent(model)}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+      credentials: 'omit',
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      if (response.status === 401) throw new AIConnectionApiError('OpenAI rejected the API key.', response.status);
+      if (response.status === 404) throw new AIConnectionApiError('OpenAI could not find or grant access to the saved model.', response.status);
+      throw new AIConnectionApiError('OpenAI could not complete the connection test.', response.status);
+    }
+  } catch (reason) {
+    if (reason instanceof AIConnectionApiError) throw reason;
+    throw new AIConnectionApiError(controller.signal.aborted
+      ? 'The OpenAI connection test timed out.'
+      : 'Could not reach OpenAI from this browser. Check your network and browser restrictions.');
+  } finally {
+    clearTimeout(timeout);
+  }
 }

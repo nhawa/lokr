@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMatchTask, deleteMatchTask, listMatchTasks, matchJob, updateMatchTask, validateMatch } from './client';
+
+const job = 'Requires TypeScript and SQL.';
+const resume = 'Built TypeScript services.';
+const supported = { requirement: 'TypeScript', status: 'supported' as const, evidence: 'TypeScript services' };
+
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+describe('matching', () => {
+  it('calculates a deterministic equal-weight score excluding unclear criteria', () => {
+    const result = validateMatch({ criteria: [supported, { requirement: 'SQL', status: 'partial', evidence: 'Built TypeScript' }, { requirement: 'Requires', status: 'unclear', evidence: '' }] }, job, resume);
+    expect(result.score).toBe(75);
+    expect(validateMatch({ criteria: [{ requirement: 'SQL', status: 'unclear', evidence: '' }] }, job, resume).score).toBeNull();
+  });
+  it('rejects fabricated, empty, duplicate and inappropriate evidence', () => {
+    for (const criteria of [
+      [{ ...supported, requirement: 'Python' }],
+      [{ ...supported, evidence: 'Python' }],
+      [{ ...supported, evidence: ' ' }],
+      [{ ...supported, status: 'not_found' }],
+      [supported, supported],
+      [],
+    ]) expect(() => validateMatch({ criteria }, job, resume)).toThrow();
+  });
+  it('sends only directly to OpenAI and validates its structured response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [supported] }) } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).resolves.toMatchObject({ score: 100 });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/chat/completions');
+    expect(fetchMock.mock.calls[0][1].credentials).toBe('omit');
+  });
+  it('rejects a model response that invents evidence', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [{ ...supported, evidence: 'invented' }] }) } }] })));
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).rejects.toThrow('ungrounded');
+  });
+  it('handles network and provider errors without exposing response bodies', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(new Response('secret body', { status: 401 })));
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).rejects.toThrow('network');
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).rejects.toThrow('HTTP 401');
+  });
+  it('rejects oversized responses', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('x'.repeat(65537))));
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).rejects.toThrow('too large');
+  });
+  it('sends task metadata and criteria but never source text, key, or client score', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ id: 'task_12345678' }, { status: 201 }))
+      .mockResolvedValueOnce(Response.json({ status: 'completed', score: 100 }))
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await createMatchTask({ jobId: 'job_12345678', resumeId: 'resume_12345678', resumeVersionId: 'version_12345678', model: 'model', consent: true });
+    await updateMatchTask('task_12345678', { result: { criteria: [supported] } });
+    await expect(listMatchTasks()).resolves.toEqual([]);
+    await deleteMatchTask('task_12345678');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ jobId: 'job_12345678', resumeId: 'resume_12345678', resumeVersionId: 'version_12345678', model: 'model', consent: true });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ result: { criteria: [supported] } });
+    expect(fetchMock.mock.calls[3][1].method).toBe('DELETE');
+  });
+});

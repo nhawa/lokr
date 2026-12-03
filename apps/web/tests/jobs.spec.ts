@@ -61,3 +61,62 @@ test('shows loading and recovers from a jobs API error', async ({ page }) => {
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('No saved jobs yet. Add a job to get started.')).toBeVisible();
 });
+
+test('shows saved match evidence and deletes it from history', async ({ page }) => {
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [{ id: 'job_12345678', title: 'Engineer', company: 'Example', description: 'TypeScript', sourceUrl: '' }] } }));
+  let present = true;
+  await page.route('**/api/v1/ai-match-tasks**', async route => {
+    if (route.request().method() === 'DELETE') { present = false; return route.fulfill({ status: 204 }); }
+    return route.fulfill({ json: { data: present ? [{
+      id: 'task_12345678', jobId: 'job_12345678', resumeId: 'resume_12345678', resumeVersionId: 'version_12345678',
+      jobTitle: 'Engineer', jobCompany: 'Example', resumeLabel: 'Synthetic CV', resumeVersion: 1,
+      model: 'test-model', status: 'completed', score: 100,
+      result: { criteria: [{ requirement: 'TypeScript', status: 'supported', evidence: 'TypeScript services' }] },
+      failureCode: null, createdAt: '2026-01-01T00:00:00Z', completedAt: '2026-01-01T00:00:00Z', failedAt: null,
+    }] : [] } });
+  });
+  await page.goto('/#/jobs/job_12345678');
+  const history = page.getByRole('region', { name: 'Match history' });
+  await expect(history.getByText(/Synthetic CV/)).toBeVisible();
+  await expect(history.getByText(/TypeScript services/)).toBeVisible();
+  await history.getByRole('button', { name: 'Delete match' }).click();
+  await expect(history.getByText('No saved matches for this job.')).toBeVisible();
+  await page.reload();
+  await expect(history.getByText('No saved matches for this job.')).toBeVisible();
+});
+
+test('saves a consented browser-direct match and reloads its result', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [{ id: 'job_12345678', title: 'Engineer', company: 'Example', description: 'Requires TypeScript', sourceUrl: '' }] } }));
+  await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [{ id: 'resume_12345678', label: 'Synthetic CV' }], page: { nextCursor: null } } }));
+  const version = { id: 'version_12345678', version: 1, extractionStatus: 'ready', reviewStatus: 'reviewed', document: { filename: 'synthetic.pdf' }, content: { source: 'owner_edit', editedText: 'Built TypeScript services' } };
+  await page.route('**/api/v1/resumes/resume_12345678/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [version] } : version }));
+  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ model: 'test-model', isDefault: true }] } }));
+  const criteria = [{ requirement: 'TypeScript', status: 'supported', evidence: 'TypeScript services' }];
+  await page.route('https://api.openai.com/v1/chat/completions', route => route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ criteria }) } }] } }));
+  let task = { id: 'task_12345678', jobId: 'job_12345678', resumeId: 'resume_12345678', resumeVersionId: 'version_12345678', jobTitle: 'Engineer', jobCompany: 'Example', resumeLabel: 'Synthetic CV', resumeVersion: 1, model: 'test-model', status: 'pending', score: null as number | null, result: null as { criteria: typeof criteria } | null, failureCode: null, createdAt: '2026-01-01T00:00:00Z', completedAt: null, failedAt: null };
+  let created = false;
+  await page.route('**/api/v1/ai-match-tasks**', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      expect(request.postDataJSON()).toEqual({ jobId: 'job_12345678', resumeId: 'resume_12345678', resumeVersionId: 'version_12345678', model: 'test-model', consent: true });
+      created = true;
+      return route.fulfill({ status:  201, json: task });
+    }
+    if (request.method() === 'PATCH') {
+      expect(request.postDataJSON()).toEqual({ result: { criteria } });
+      task = { ...task, status: 'completed', score: 100, result: { criteria } };
+      return route.fulfill({ json: task });
+    }
+    return route.fulfill({ json: { data: created ? [task] : [] } });
+  });
+  await page.goto('/#/jobs/job_12345678');
+  await page.getByRole('button', { name: 'Prepare match' }).click();
+  await page.getByRole('combobox', { name: 'CV' }).selectOption('resume_12345678');
+  await page.getByRole('combobox', { name: 'Reviewed version' }).selectOption('version_12345678');
+  await page.getByLabel(/I consent/).check();
+  await page.getByRole('button', { name: 'Send and analyze' }).click();
+  await expect(page.getByRole('region', { name: 'Match result' })).toContainText('100%');
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Match history' })).toContainText('100%');
+});

@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -101,6 +102,27 @@ export const resumeVersions = pgTable(
     ),
   ],
 );
+
+export const aiMatchTasks = pgTable('ai_match_tasks', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull(),
+  jobId: text('job_id').notNull().references(() => jobs.id),
+  resumeId: text('resume_id').notNull().references(() => resumes.id),
+  resumeVersionId: text('resume_version_id').notNull().references(() => resumeVersions.id),
+  model: text('model').notNull(),
+  status: text('status').notNull().default('pending'),
+  score: integer('score'),
+  result: jsonb('result').$type<Record<string, unknown>>(),
+  failureCode: text('failure_code'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  failedAt: timestamp('failed_at', { withTimezone: true }),
+}, (table) => [
+  index('ai_match_tasks_owner_created_idx').on(table.ownerId, desc(table.createdAt), desc(table.id)),
+  check('ai_match_tasks_result_check', sql`${table.result} IS NULL OR (jsonb_typeof(${table.result}) = 'object' AND octet_length(${table.result}::text) <= 65536)`),
+  check('ai_match_tasks_score_check', sql`${table.score} IS NULL OR ${table.score} BETWEEN 0 AND 100`),
+  check('ai_match_tasks_state_check', sql`(${table.status} = 'pending' AND ${table.score} IS NULL AND ${table.result} IS NULL AND ${table.failureCode} IS NULL AND ${table.completedAt} IS NULL AND ${table.failedAt} IS NULL) OR (${table.status} = 'completed' AND ${table.result} IS NOT NULL AND ${table.failureCode} IS NULL AND ${table.completedAt} IS NOT NULL AND ${table.failedAt} IS NULL) OR (${table.status} = 'failed' AND ${table.score} IS NULL AND ${table.result} IS NULL AND ${table.failureCode} IS NOT NULL AND ${table.failureCode} IN ('provider_error', 'timeout', 'network_error', 'invalid_response', 'internal_error', 'interrupted') AND ${table.completedAt} IS NULL AND ${table.failedAt} IS NOT NULL)`),
+]);
 
 export const applications = pgTable('applications', {
   id: text('id').primaryKey(),
