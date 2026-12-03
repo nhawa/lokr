@@ -20,7 +20,7 @@ You are implementing **Lokr MVP self-hosted**. Treat the files in `docs/` as the
 
 ## Before making changes
 1. Read `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/specs/AI_INTEGRATION.md`, `docs/implementation/PLAN.md`.
-2. ADR-000 is ACCEPTED and the stack is LOCKED: Next.js App Router/TypeScript/Tailwind, PostgreSQL/Drizzle, pnpm, Docker Compose, Vitest/Playwright. Do not re-run the stack selection. ADR-003 license and ADR-004 CV workflow remain undecided; do not misstate their status.
+2. ADR-000 is ACCEPTED and the stack is LOCKED: Next.js App Router/TS/Tailwind, PostgreSQL/Drizzle, pnpm, Docker Compose, Vitest/Playwright. Do not re-run the stack selection. ADR-004 accepts the file-first CV workflow; ADR-003 license remains undecided.
 3. Prefer small, verifiable pull requests. Report files changed, tests run, and unresolved questions.
 4. If the requested task requires an undecided ADR, request a decision. If explicitly asked to proceed autonomously, declare a reversible assumption and update the ADR; do not claim user approval.
 

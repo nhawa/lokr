@@ -8,6 +8,6 @@
 6. Configure Vitest unit smoke tests, Playwright browser smoke test, ESLint, `tsc --noEmit`, and GitHub Actions CI.
 7. Write `README.md` quick start with `.env` creation, migration, start/stop, backup caveat, and actual verification results. Never commit credentials.
 8. Ensure `pnpm build`, lint, typecheck, migrations, and Compose smoke tests are run where tools are available. Report any skipped verification, not a fabricated pass.
-9. Note unresolved decisions: ADR-003 OSS license, ADR-004 resume workflow. Do not build job scraping, cloud billing, auto-apply, or CLI secret scraping.
+9. Note unresolved OSS licensing (ADR-003). Use the accepted file-first CV workflow (ADR-004). Do not build job scraping, cloud billing, auto-apply, or CLI secret scraping.
 
 CLI integration remains task LOK-010 onward. Keep the gateway interfaces provider-neutral; avoid enabling agent shell/tools in baseline runtime.

@@ -10,6 +10,8 @@ export { AiMatchTaskRepository } from './ai-match-task-repository';
 export type { AiMatchTaskSnapshot, AiMatchFailureCode } from './ai-match-task-repository';
 export { InterviewSessionRepository } from './interview-session-repository';
 export type { InterviewSession } from './interview-session-repository';
+export { TailoredDraftRepository } from './tailored-draft-repository';
+export type { TailoredDraft, TailoredDraftSummary } from './tailored-draft-repository';
 export { JobRepository } from './job-repository';
 export type { Job, JobInput } from './job-repository';
 export { ApplicationRepository } from './application-repository';

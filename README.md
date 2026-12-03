@@ -26,7 +26,7 @@ Lokr aims to make that workflow easier while keeping you in control:
 | **Job Manager** | Implemented: save and manage job opportunities separately from applications. |
 | **Application Tracker** | Implemented: persistent stages, notes, history, and explicit next actions. |
 | **AI Resume Matching** | Not implemented: provider-backed analysis and evidence-linked scoring remain planned. |
-| **Tailored Resumes** | Partial: editable draft and export UI exist; AI generation and complete source-review/export flow remain unfinished. |
+| **Tailored Resumes** | Implemented: generate from a reviewed CV and saved job, edit and compare with the source, then review and download PDF. |
 | **Interview Preparation** | Partial: manual text practice exists; generated, CV-grounded preparation remains planned. |
 | **Dashboard** | Implemented: application counts, recent activity, and outstanding next actions. |
 | **AI Settings** | Partial: BYOK settings and privacy disclosures exist; provider-backed task execution remains unfinished. |
@@ -44,6 +44,8 @@ flowchart LR
     E --> F[Prepare for interview]
     F --> G[Monitor progress]
 ```
+
+To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed CV version and consent to send its text and the job description directly to OpenAI from your browser. Review the evidence and correct or confirm every claim before downloading a PDF. Saving or exporting a draft never changes your original CV.
 
 ## AI Integrations
 
@@ -245,7 +247,7 @@ Lokr is currently in the foundation stage. Feedback on product requirements, use
 
 Before implementing changes, review [`AGENTS.md`](AGENTS.md), the relevant specification, and the accepted architecture decisions. Keep contributions focused, testable, and consistent with the MVP scope.
 
-**Open decisions:** resume editing strategy ([ADR-004](docs/adr/004-resume-workflow.md)) and open-source license ([ADR-003](docs/adr/003-license-pending.md)).
+**Open decision:** open-source license ([ADR-003](docs/adr/003-license-pending.md)). The [file-first CV workflow](docs/adr/004-resume-workflow.md) is accepted.
 
 ## License
 

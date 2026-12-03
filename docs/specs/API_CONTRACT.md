@@ -53,6 +53,12 @@ The server requires an owned application with an active job and a ready, reviewe
 
 `PATCH /api/v1/interview-sessions/{id}` accepts `{ answers: string[] }`, one answer per question, each at most 10,000 characters; answers are persisted for the owner. `DELETE` removes only the owner's session and returns 204. Session responses contain the application ID, model, validated question/evidence result, practice answers, and creation timestamp. Unknown fields are rejected; mutations require an authenticated owner and trusted origin.
 
+## Tailored CVs v1
+
+`POST /api/v1/tailored-cvs` accepts `{ jobId, resumeId, resumeVersionId, sourceRevision, model, consent: true, blocks: [{ text, evidence }] }` and saves a separate draft (201). Creation requires an owned active job and a ready, reviewed CV with the given source revision. `evidence` is either null or an exact source excerpt; a mismatched excerpt returns 400. The server reads and stores the reviewed source snapshot for comparison; the request does not carry credentials or the full source as a separate field.
+
+`GET /api/v1/tailored-cvs?jobId=…` lists an owner's drafts without source snapshots; `GET /api/v1/tailored-cvs/{draftId}` returns an owned draft with its source snapshot. `PATCH` accepts `{ revision, blocks: [{ text }] }`, clears outdated evidence and review, and returns a new revision. `POST /api/v1/tailored-cvs/{draftId}/review` requires `{ revision, confirm: true }` after the owner reviews every claim, including blocks without evidence. `GET /api/v1/tailored-cvs/{draftId}/export?revision=…` returns a PDF of the saved reviewed draft only. Stale revisions and export before review return 409; missing or foreign records return 404. `DELETE /api/v1/tailored-cvs/{draftId}` returns 204 and leaves the source intact.
+
 ## Jobs v1
 
 Jobs are saved opportunities, distinct from applications. `GET /api/v1/jobs` returns `{ "data": [{ "id", "title", "company", "description", "sourceUrl" }] }` for the authenticated owner, excluding archived jobs. `POST /api/v1/jobs` accepts `{ "title", "company", "description", "sourceUrl" }` and returns the created job (201). `PATCH /api/v1/jobs/{id}` accepts those fields, wholly or partially, and returns the updated job. `DELETE /api/v1/jobs/{id}` archives the job and returns 204. Missing, archived, and other owners' jobs return 404.

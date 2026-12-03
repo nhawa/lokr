@@ -1,8 +1,7 @@
 # ADR-004: CV workflow
 
-**Status: OPEN / owner decision required**
+**Status: ACCEPTED — owner approved file-first for the MVP.**
 
-- **Option A, file-first (MVP recommendation):** upload PDF/DOCX, extract and review text, generate editable draft, export PDF, retain source version.
-- **Option B, structured builder:** normalized experience/education/skills editor, template engine and generated versions. Stronger foundation but larger MVP scope.
+Users upload a PDF/DOCX, correct and review the extracted text, then tailor that reviewed version to a saved job. Each tailored draft is separately editable and tied to the exact reviewed source revision. Show source excerpts and flag content without evidence. Export PDF only after explicit review of all claims, including unsupported or owner-edited content. Never overwrite the source CV.
 
-Never treat file extraction as infallible. User must review extracted details and AI-generated claims.
+File-first reuses upload, extraction, and review without requiring users to re-enter their history. Exports need not reproduce the source layout. Revisit a structured builder if users need shared fact editing across drafts or multiple templates.

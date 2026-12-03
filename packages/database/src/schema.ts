@@ -156,6 +156,26 @@ export const interviewSessions = pgTable('interview_sessions', {
 
 export type InterviewResult = { questions: { question: string; rationale: string; talkingPoints: string[]; answerStructure: string; jobEvidence: string; cvEvidence: string }[] };
 
+export type TailoredBlock = { text: string; evidence: string | null };
+
+export const tailoredDrafts = pgTable('tailored_drafts', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull(),
+  jobId: text('job_id').notNull().references(() => jobs.id),
+  resumeId: text('resume_id').notNull().references(() => resumes.id),
+  resumeVersionId: text('resume_version_id').notNull().references(() => resumeVersions.id),
+  sourceRevision: text('source_revision').notNull(),
+  sourceText: text('source_text').notNull(),
+  model: text('model').notNull(),
+  revision: text('revision').notNull(),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  blocks: jsonb('blocks').$type<TailoredBlock[]>().notNull(),
+}, (table) => [
+  index('tailored_drafts_owner_job_created_idx').on(table.ownerId, table.jobId, desc(table.createdAt), desc(table.id)),
+  check('tailored_drafts_blocks_check', sql`CASE WHEN jsonb_typeof(${table.blocks}) = 'array' THEN jsonb_array_length(${table.blocks}) BETWEEN 1 AND 50 ELSE false END`),
+]);
+
 export const applicationEvents = pgTable('application_events', {
   id: text('id').primaryKey(),
   applicationId: text('application_id').notNull().references(() => applications.id),

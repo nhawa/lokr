@@ -46,3 +46,8 @@ COPY --from=native-builder /parser-bridge /usr/local/bin/parser-bridge
 USER nextjs
 EXPOSE 3000
 CMD ["pnpm", "--filter", "@lokr/web", "exec", "next", "start", "--hostname", "0.0.0.0"]
+
+FROM runner AS web
+USER root
+RUN apk add --no-cache chromium font-noto
+USER nextjs

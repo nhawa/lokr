@@ -43,7 +43,6 @@ Cloud hosting, SaaS billing, multi-user UI, team management, auto-apply, browser
 
 ## Open decisions
 - Framework/backend/ORM/database: ADR-000.
-- File-first vs structured CV builder: ADR-004.
 - OSS license: ADR-003.
 - Which subscription CLI integrations are contractually permitted and stable for the selected runtime: validate via PoC; do not promise all providers at MVP release.
 

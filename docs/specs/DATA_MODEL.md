@@ -14,14 +14,14 @@ All identifiers UUID/ULID. Timestamp fields UTC; display local time in UI. Sensi
 | `ai_tasks` | `id`, `user_id`, `connection_id`, `type`, `status`, `input_refs`, `error_code`, `created_at`, `completed_at` | analyses/drafts |
 | `cv_enrichment_jobs` | `id`, `owner_id`, `resume_id`, `resume_version_id`, `resume_revision`, `resume_text_hash`, consent provider/disclosure snapshot, `status`, lease fields, terminal timestamps, safe failure category | user-triggered enrichment source snapshots |
 | `match_analyses` | `id`, `task_id`, `resume_version_id`, `job_id`, `rubric_json`, `score`, `schema_version` | explainable evidence |
-| `tailored_resumes` | `id`, `task_id`, `resume_version_id`, `job_id`, `draft_json`, `review_state`, `export_storage_key` | generated drafts |
+| `tailored_drafts` | `id`, `owner_id`, job and CV version references, source revision and baseline text, generated/edited blocks and evidence, draft revision, review timestamp | separate, reviewable drafts; source CV stays unchanged |
 | `interview_sessions` | `id`, `owner_id`, `application_id`, `model`, `result`, `answers`, `created_at` | owner-scoped saved questions, evidence excerpts and text practice |
 
 ## CV API mapping
 
 `/api/v1/resumes` represents logical `resumes`; list items contain label and latest-version lifecycle metadata only. `/versions` represents `resume_versions`. Version detail may expose safe original-document metadata and parsed/owner-edited content, but never `storage_key` or other filesystem details.
 
-A version keeps extraction state separate from owner review state. Parsed text records extractor provenance; owner edits record owner-edit provenance. Updates and review confirmation use a revision token for optimistic concurrency and can record `reviewed_at`. The precise persisted shape remains open: this mapping does not choose ADR-004's file-first or structured-builder editor model.
+A version keeps extraction state separate from owner review state. Parsed text records extractor provenance; owner edits record owner-edit provenance. Updates and review confirmation use a revision token for optimistic concurrency and can record `reviewed_at`. ADR-004 accepts file-first: tailored drafts retain the reviewed source baseline for comparison, even if the original CV is edited later.
 
 ## Constraints
 

@@ -59,6 +59,7 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+      target: web
     environment:
       APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:3000}
       DATABASE_HOST: db
@@ -80,6 +81,7 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+      target: runner
     restart: unless-stopped
     group_add: ["21000"]
     environment:
@@ -104,6 +106,7 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+      target: runner
     environment:
       DATABASE_HOST: db
       DATABASE_PORT: "5432"
