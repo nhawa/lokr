@@ -29,6 +29,14 @@ describe('custom AI connection', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('persists 9router JSON mode and rejects an unknown saved format', () => {
+    vi.stubGlobal('window', { localStorage: storage, location: { origin: 'https://lokr.example' } });
+    saveCustomAIConnection({ ...connection, model: 'cx/gpt-6-luna', responseFormat: 'json_object' });
+    expect(getCustomAIConnection()).toEqual({ ...connection, baseURL: 'https://provider.example/v1', model: 'cx/gpt-6-luna', responseFormat: 'json_object' });
+    storage.setItem('lokr.ai.custom.connection', JSON.stringify({ ...connection, responseFormat: 'unexpected' }));
+    expect(() => getCustomAIConnection()).toThrow('invalid');
+  });
+
   it('fails closed for malformed or unsafe persisted settings', () => {
     vi.stubGlobal('window', { localStorage: storage, location: { origin: 'https://lokr.example' } });
     storage.setItem('lokr.ai.custom.connection', '{');

@@ -33,10 +33,30 @@ describe('tailored CV generation', () => {
     const [provider, api] = fetchMock.mock.calls;
     expect(provider[0]).toBe('https://api.openai.com/v1/chat/completions');
     expect(provider[1]).toMatchObject({ credentials: 'omit', headers: { Authorization: `Bearer ${input.key}` } });
+    expect(JSON.parse(provider[1].body).response_format).toMatchObject({ type: 'json_schema', json_schema: { name: 'tailored_cv', strict: true } });
     expect(JSON.parse(JSON.parse(provider[1].body).messages[1].content)).toEqual({ job_description: input.job, cv: input.cv });
     expect(api[0]).toBe('/api/v1/tailored-cvs');
     expect(api[1].headers).not.toHaveProperty('Authorization');
     expect(JSON.parse(api[1].body)).toEqual(fields);
+  });
+
+  it('sends the exact schema in the system prompt for JSON object mode and validates output', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(providerOutput([supported, unverified])).mockResolvedValueOnce(providerOutput([{ text: '', evidence: null }]));
+    vi.stubGlobal('fetch', fetchMock);
+    const generated = await generateTailoredDraft({ ...input, responseFormat: 'json_object' });
+    expect(generated).toEqual([supported, { text: unverified.text, evidence: null }]);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.messages[0].content).toContain('Return a JSON object');
+    expect(JSON.parse(body.messages[0].content.split('JSON Schema exactly: ')[1])).toEqual({
+      type: 'object', additionalProperties: false, required: ['blocks'], properties: {
+        blocks: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['text', 'evidence'], properties: {
+          text: { type: 'string' }, evidence: { type: ['string', 'null'] },
+        } } },
+      },
+    });
+    await expect(generateTailoredDraft({ ...input, responseFormat: 'json_object' })).rejects.toThrow('complete, valid CV draft');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('sends a custom request directly without redirects and rejects invalid output without fallback', async () => {

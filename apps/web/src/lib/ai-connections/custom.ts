@@ -1,4 +1,4 @@
-export type CustomAIConnection = { baseURL: string; model: string; apiKey: string };
+export type CustomAIConnection = { baseURL: string; model: string; apiKey: string; responseFormat?: 'json_object' };
 
 const storageKey = 'lokr.ai.custom.connection';
 
@@ -24,8 +24,9 @@ export function validateCustomAIConnection(input: CustomAIConnection): CustomAIC
     throw new Error('Enter a valid model identifier of at most 200 characters.');
   }
   const apiKey = input.apiKey.trim();
+  if (input.responseFormat !== undefined && input.responseFormat !== 'json_object') throw new Error('Invalid response format.');
   if (!apiKey || /[\u0000-\u001f\u007f]/.test(apiKey)) throw new Error('Enter a valid API key.');
-  return { baseURL: url.href.replace(/\/+$/, ''), model, apiKey };
+  return { baseURL: url.href.replace(/\/+$/, ''), model, apiKey, ...(input.responseFormat ? { responseFormat: input.responseFormat } : {}) };
 }
 
 export function getCustomAIConnection(): CustomAIConnection | null {
@@ -35,10 +36,11 @@ export function getCustomAIConnection(): CustomAIConnection | null {
   try {
     const value: unknown = JSON.parse(stored);
     if (!value || typeof value !== 'object' || !('baseURL' in value) || typeof value.baseURL !== 'string' ||
-        !('model' in value) || typeof value.model !== 'string' || !('apiKey' in value) || typeof value.apiKey !== 'string') {
+        !('model' in value) || typeof value.model !== 'string' || !('apiKey' in value) || typeof value.apiKey !== 'string' ||
+        ('responseFormat' in value && value.responseFormat !== 'json_object')) {
       throw new Error('Invalid connection');
     }
-    return validateCustomAIConnection({ baseURL: value.baseURL, model: value.model, apiKey: value.apiKey });
+    return validateCustomAIConnection({ baseURL: value.baseURL, model: value.model, apiKey: value.apiKey, ...('responseFormat' in value ? { responseFormat: value.responseFormat as 'json_object' } : {}) });
   } catch {
     throw new Error('The saved custom AI connection is invalid. Correct or clear it in settings before running AI tasks.');
   }

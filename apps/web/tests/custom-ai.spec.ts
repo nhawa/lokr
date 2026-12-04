@@ -14,14 +14,15 @@ const version = {
   createdAt: timestamp, updatedAt: timestamp,
 };
 
-for (const provider of ['openrouter', 'custom'] as const) test(`${provider} disclosure and tailoring use the selected destination`, async ({ page }) => {
-  const live = process.env.LOKR_CUSTOM_LIVE_TEST === '1';
-  test.skip(live && provider !== 'openrouter', 'Live test uses OpenRouter only.');
+for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${provider} disclosure and tailoring use the selected destination`, async ({ page }) => {
+  const liveNine = process.env.LOKR_NINE_LIVE_TEST === '1';
+  const live = process.env.LOKR_CUSTOM_LIVE_TEST === '1' || liveNine;
+  test.skip(live && provider !== (liveNine ? '9router' : 'openrouter'), 'Live test uses its selected provider only.');
   test.setTimeout(120_000);
   const apiKey = live ? process.env.LOKR_CUSTOM_TEST_KEY : 'synthetic-test-key';
   expect(apiKey).toBeTruthy();
-  const baseURL = provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://provider.example/v1';
-  const model = 'baidu/ernie-5.5-flash-preview:free';
+  const baseURL = liveNine ? process.env.LOKR_NINE_TEST_URL! : provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : provider === '9router' ? 'https://9router.example/v1' : 'https://provider.example/v1';
+  const model = provider === '9router' ? 'cx/gpt-6-luna' : 'baidu/ernie-5.5-flash-preview:free';
   let providerCalls = 0;
   let savedModel = '';
   let keySentToServer = false;
@@ -52,12 +53,13 @@ for (const provider of ['openrouter', 'custom'] as const) test(`${provider} disc
   });
   if (!live) await page.route(`${baseURL}/chat/completions`, route => {
     providerCalls++;
+    expect(route.request().postDataJSON().response_format.type).toBe(provider === '9router' ? 'json_object' : 'json_schema');
     return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ blocks: [{ text: 'Synthetic Candidate', evidence: 'Synthetic Candidate' }] }) } }] } });
   });
   if (live) page.on('request', request => { if (request.url() === `${baseURL}/chat/completions`) providerCalls++; });
   await page.goto('/#/settings');
   await page.getByLabel('AI provider', { exact: true }).selectOption(provider);
-  if (provider === 'custom') await page.getByLabel('Custom provider base URL').fill(baseURL);
+  if (provider !== 'openrouter') await page.getByLabel('Custom provider base URL').fill(baseURL);
   await page.getByLabel('Custom provider model').fill(model);
   await page.getByLabel('Custom provider API key').fill(apiKey!);
   await page.getByLabel('I understand and want to activate these custom provider settings.').check();
@@ -85,6 +87,26 @@ for (const provider of ['openrouter', 'custom'] as const) test(`${provider} disc
   await expect(page.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
   expect(providerCalls).toBe(0);
   await page.getByRole('checkbox', { name: /I agree to send this CV text/ }).check();
+  if (provider === '9router') {
+    await page.evaluate(() => {
+      const value = JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!);
+      delete value.responseFormat;
+      localStorage.setItem('lokr.ai.custom.connection', JSON.stringify(value));
+    });
+    await page.getByRole('button', { name: 'Generate draft' }).click();
+    await expect(page.getByText('AI provider settings changed. Review the destination and consent again.')).toBeVisible();
+    expect(providerCalls).toBe(0);
+    await page.evaluate(() => {
+      const value = JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!);
+      value.responseFormat = 'json_object';
+      localStorage.setItem('lokr.ai.custom.connection', JSON.stringify(value));
+    });
+    await page.getByRole('button', { name: 'Cancel generation' }).click();
+    await page.getByRole('button', { name: 'Create tailored draft' }).click();
+    await page.getByRole('combobox', { name: /Source CV/ }).selectOption(resumeId);
+    await page.getByRole('combobox', { name: /Reviewed version/ }).selectOption(versionId);
+    await page.getByRole('checkbox', { name: /I agree to send this CV text/ }).check();
+  }
   const providerResponse = page.waitForResponse(response => response.url() === `${baseURL}/chat/completions` && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Generate draft' }).click();
   await expect(page.getByRole('textbox', { name: /Draft block 1/ })).toBeVisible({ timeout: 65000 });

@@ -62,7 +62,7 @@ Lokr is designed around a **provider-agnostic AI Gateway**. Resume matching, res
 
 The optional **AI Runner** will execute only explicitly supported CLI integrations in a restricted environment, separate from the web application. Non-AI functionality and API-based connections must remain usable without this runner.
 
-In Settings → **AI provider (BYOK)**, choose OpenRouter or Custom OpenAI-compatible. For OpenRouter, enter a model such as `baidu/ernie-5.5-flash-preview:free`; for custom providers, also enter the base URL. The endpoint, model, and key remain in the current browser; requests go directly to that endpoint and require browser CORS and JSON-schema response support. Choose only a provider you trust: it receives the key and task data. HTTPS is required except for local loopback addresses. Select OpenAI and activate its saved connection to switch back.
+In Settings → **AI provider (BYOK)**, choose OpenRouter, 9Router, or Custom OpenAI-compatible. For 9Router, enter its base URL ending in `/v1` and a model such as `cx/gpt-6-luna`. 9Router uses JSON-object mode; Lokr validates the response locally. Other custom providers must support JSON-schema responses. The endpoint, model, and key remain in the current browser; requests go directly to that endpoint and require browser CORS. Choose only a provider you trust: it receives the key and task data. HTTPS is required except for local loopback addresses. Select OpenAI and activate its saved connection to switch back.
 
 See [AI Integration Specification](docs/specs/AI_INTEGRATION.md), [AI Connectivity ADR](docs/adr/002-ai-connectivity.md), and [Security Model](docs/SECURITY.md).
 

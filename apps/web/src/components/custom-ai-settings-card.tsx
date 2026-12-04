@@ -7,7 +7,7 @@ import { deleteCustomAIConnection, getCustomAIConnection, saveCustomAIConnection
 import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
 
-export function CustomAISettingsForm({ provider, onActiveChange }: { provider: 'openrouter' | 'custom'; onActiveChange: (active: boolean) => void }): React.ReactNode {
+export function CustomAISettingsForm({ provider, onActiveChange }: { provider: 'openrouter' | '9router' | 'custom'; onActiveChange: (active: boolean) => void }): React.ReactNode {
   const [initial] = useState(() => {
     try {
       return { saved: getCustomAIConnection(), error: '' };
@@ -16,7 +16,7 @@ export function CustomAISettingsForm({ provider, onActiveChange }: { provider: '
     }
   });
   const endpoint = provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : undefined;
-  const savedForProvider = initial.saved && (provider === 'openrouter' ? initial.saved.baseURL === endpoint : initial.saved.baseURL !== 'https://openrouter.ai/api/v1') ? initial.saved : null;
+  const savedForProvider = initial.saved && (provider === '9router' ? initial.saved.responseFormat === 'json_object' : !initial.saved.responseFormat && (provider === 'openrouter' ? initial.saved.baseURL === endpoint : initial.saved.baseURL !== 'https://openrouter.ai/api/v1')) ? initial.saved : null;
   const [baseURL, setBaseURL] = useState(savedForProvider?.baseURL ?? endpoint ?? '');
   const [model, setModel] = useState(savedForProvider?.model ?? '');
   const [apiKey, setApiKey] = useState('');
@@ -33,7 +33,7 @@ export function CustomAISettingsForm({ provider, onActiveChange }: { provider: '
     try {
       let savedKey = '';
       try { const current = getCustomAIConnection(); if (current?.baseURL === baseURL.replace(/\/+$/, '')) savedKey = current.apiKey; } catch { /* Replace an invalid saved connection. */ }
-      const saved = saveCustomAIConnection({ baseURL, model, apiKey: apiKey || savedKey });
+      const saved = saveCustomAIConnection({ baseURL, model, apiKey: apiKey || savedKey, ...(provider === '9router' ? { responseFormat: 'json_object' as const } : {}) });
       setBaseURL(saved.baseURL);
       setModel(saved.model);
       setApiKey('');
@@ -86,7 +86,8 @@ export function CustomAISettingsForm({ provider, onActiveChange }: { provider: '
   }
 
   return <>
-      {provider === 'openrouter' ? <p className="muted">Endpoint: https://openrouter.ai/api/v1</p> : <label className="form-field">Base URL<input aria-label="Custom provider base URL" value={baseURL} onChange={(event) => { setBaseURL(event.target.value); setConsented(false); }} placeholder="https://provider.example/v1" disabled={busy} /></label>}
+      {provider === 'openrouter' ? <p className="muted">Endpoint: https://openrouter.ai/api/v1</p> : <label className="form-field">Base URL<input aria-label="Custom provider base URL" value={baseURL} onChange={(event) => { setBaseURL(event.target.value); setConsented(false); }} placeholder={provider === '9router' ? 'https://your-9router.example/v1' : 'https://provider.example/v1'} disabled={busy} /></label>}
+      {provider === '9router' && <p className="muted">9Router uses JSON object mode. Lokr validates the returned structure and source evidence before accepting results.</p>}
       <label className="form-field">Model<input aria-label="Custom provider model" value={model} onChange={(event) => { setModel(event.target.value); setConsented(false); }} placeholder="provider/model:version" disabled={busy} /></label>
       <label className="form-field">API key<input aria-label="Custom provider API key" type="password" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setConsented(false); }} autoComplete="off" spellCheck="false" disabled={busy} /><small>{active ? 'Leave blank to keep the saved key.' : 'The key is stored only in this browser.'}</small></label>
       <p className="muted">{active ? `Active: ${activeDescription}` : 'Custom provider is not active.'}</p>

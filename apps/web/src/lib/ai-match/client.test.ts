@@ -29,6 +29,24 @@ describe('matching', () => {
     await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).resolves.toMatchObject({ score: 100 });
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/chat/completions');
     expect(fetchMock.mock.calls[0][1].credentials).toBe('omit');
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.response_format).toMatchObject({ type: 'json_schema', json_schema: { name: 'resume_match', strict: true } });
+  });
+  it('requests a JSON object with the same schema in the system prompt and validates the result', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [supported] }) } }] })));
+    vi.stubGlobal('fetch', fetchMock);
+    await matchJob({ key: 'test-key', model: 'test-model', job, resume });
+    const schema = JSON.parse(fetchMock.mock.calls[0][1].body).response_format.json_schema.schema;
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume, baseURL: 'https://provider.example/v1', responseFormat: 'json_object' })).resolves.toMatchObject({ score: 100 });
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(fetchMock.mock.calls[1][0]).toBe('https://provider.example/v1/chat/completions');
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.messages[0].content).toContain('Return a JSON object');
+    expect(body.messages[0].content).toContain(JSON.stringify(schema));
+    fetchMock.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [{ ...supported, evidence: 'invented' }] }) } }] }));
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume, responseFormat: 'json_object' })).rejects.toThrow('ungrounded');
+    fetchMock.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [supported], extra: true }) } }] }));
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume, responseFormat: 'json_object' })).rejects.toThrow('invalid');
   });
   it('rejects a model response that invents evidence', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [{ ...supported, evidence: 'invented' }] }) } }] })));

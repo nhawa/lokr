@@ -78,7 +78,7 @@ export function JobMatch({ jobId, description }: { jobId: string; description: s
           setCustom(latest);
           throw new Error('AI provider settings changed. Review the destination and consent again.');
         }
-        analysis = await matchJob({ key, model, job: description, resume: text, baseURL: custom?.baseURL });
+        analysis = await matchJob({ key, model, job: description, resume: text, baseURL: custom?.baseURL, responseFormat: custom?.responseFormat });
       }
       catch (reason) {
         try {

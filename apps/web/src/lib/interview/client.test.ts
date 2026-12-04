@@ -26,10 +26,32 @@ describe('interview preparation', () => {
     expect(provider[0]).toBe('https://api.openai.com/v1/chat/completions');
     expect(provider[1].credentials).toBe('omit');
     expect(provider[1].headers.Authorization).toBe('Bearer synthetic-key');
+    expect(JSON.parse(provider[1].body).response_format).toMatchObject({ type: 'json_schema', json_schema: { name: 'interview_preparation', strict: true } });
     expect(server[0]).toBe('/api/v1/interview-sessions');
     expect(server[1].body).not.toContain('synthetic-key');
     expect(server[1].body).not.toContain('Build systems daily');
     expect(server[1].body).not.toContain('Built systems before');
+  });
+
+  it('sends the exact schema in the system prompt for JSON object mode and rejects ungrounded output', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const input = { key: 'synthetic-key', model: 'synthetic-model', responseFormat: 'json_object' as const, job: 'Build systems daily', cv: 'Built systems before' };
+    expect(await generateInterview(input)).toEqual(result);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.messages[0].content).toContain('Return a JSON object');
+    expect(JSON.parse(body.messages[0].content.split('JSON Schema exactly: ')[1])).toEqual({
+      type: 'object', additionalProperties: false, required: ['questions'], properties: {
+        questions: { type: 'array', items: { type: 'object', additionalProperties: false,
+          required: ['question', 'rationale', 'talkingPoints', 'answerStructure', 'jobEvidence', 'cvEvidence'], properties: {
+            question: { type: 'string' }, rationale: { type: 'string' }, talkingPoints: { type: 'array', items: { type: 'string' } },
+            answerStructure: { type: 'string' }, jobEvidence: { type: 'string' }, cvEvidence: { type: 'string' },
+          } } },
+      },
+    });
+    await expect(generateInterview({ ...input, job: 'Other job' })).rejects.toThrow('invalid or ungrounded');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('uses the custom destination without redirects and rejects ungrounded output without fallback', async () => {

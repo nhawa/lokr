@@ -132,12 +132,12 @@ function TailoredCvForJob({ jobId, description }: Props) {
       const cv = version.content.source === 'owner_edit' ? version.content.editedText : version.content.parsedText;
       if (!cv?.trim()) throw new Error('The reviewed CV version has no text.');
       const current = getCustomAIConnection();
-      if (current?.baseURL !== sources.custom?.baseURL || current?.model !== sources.custom?.model || current?.apiKey !== sources.custom?.apiKey) {
+      if (current?.baseURL !== sources.custom?.baseURL || current?.model !== sources.custom?.model || current?.apiKey !== sources.custom?.apiKey || current?.responseFormat !== sources.custom?.responseFormat) {
         setSources({ ...sources, custom: current });
         throw new Error('AI provider settings changed. Review the destination and consent again.');
       }
       if (!key) throw new Error('No API key is saved in this browser. Add it in Settings.');
-      const blocks = await generateTailoredDraft({ key, model, baseURL: sources.custom?.baseURL, job: description, cv, consent: true });
+      const blocks = await generateTailoredDraft({ key, model, baseURL: sources.custom?.baseURL, responseFormat: sources.custom?.responseFormat, job: description, cv, consent: true });
       setFocusEditor(value => value + 1);
       openEditor({ input: { jobId, resumeId, resumeVersionId: version.id, sourceRevision: version.content.revision, model, consent: true }, sourceText: cv, blocks });
       setGeneratorOpen(false);

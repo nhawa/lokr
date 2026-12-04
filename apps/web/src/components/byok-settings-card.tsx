@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
 const defaultModel = 'gpt-4.1-mini';
 const openRouterURL = 'https://openrouter.ai/api/v1';
-type Provider = 'openai' | 'openrouter' | 'custom';
+type Provider = 'openai' | 'openrouter' | '9router' | 'custom';
 
 function connectionStatus(status: 'succeeded' | 'failed' | null, hasLocalKey: boolean): string {
   if (!hasLocalKey) return 'Not connected';
@@ -53,7 +53,7 @@ export function ByokSettingsCard(): React.ReactNode {
     queueMicrotask(() => {
       try {
         const custom = getCustomAIConnection();
-        if (custom) { setCustomActive(true); setProvider(custom.baseURL === openRouterURL ? 'openrouter' : 'custom'); }
+        if (custom) { setCustomActive(true); setProvider(custom.responseFormat === 'json_object' ? '9router' : custom.baseURL === openRouterURL ? 'openrouter' : 'custom'); }
       } catch {
         setCustomActive(true);
         setProvider('custom');
@@ -126,6 +126,7 @@ export function ByokSettingsCard(): React.ReactNode {
         <select aria-label="AI provider" value={provider} disabled={busy} onChange={event => { setProvider(event.target.value as Provider); setError(''); setNotice(''); setConsented(false); }}>
           <option value="openai">OpenAI API (BYOK)</option>
           <option value="openrouter">OpenRouter</option>
+          <option value="9router">9Router</option>
           <option value="custom">Custom OpenAI-compatible</option>
         </select>
       </label>

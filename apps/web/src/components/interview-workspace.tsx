@@ -97,12 +97,12 @@ export function InterviewWorkspace() {
       const cv = version.content.source === 'owner_edit' ? version.content.editedText : version.content.parsedText;
       if (!cv?.trim() || !job.description.trim()) throw new Error('The application needs a nonempty job description and reviewed CV.');
       const current = getCustomAIConnection();
-      if (current?.baseURL !== custom?.baseURL || current?.model !== custom?.model || current?.apiKey !== custom?.apiKey) {
+      if (current?.baseURL !== custom?.baseURL || current?.model !== custom?.model || current?.apiKey !== custom?.apiKey || current?.responseFormat !== custom?.responseFormat) {
         setCustom(current);
         throw new Error('AI provider settings changed. Review the destination and consent again.');
       }
       if (!key) throw new Error('No AI provider key is stored in this browser. Configure it in AI settings.');
-      const result = await generateInterview({ key, model, baseURL: custom?.baseURL, job: job.description, cv });
+      const result = await generateInterview({ key, model, baseURL: custom?.baseURL, responseFormat: custom?.responseFormat, job: job.description, cv });
       const value = { applicationId, model, result };
       setPending(value);
       await persistPending(value);

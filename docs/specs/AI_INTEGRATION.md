@@ -3,6 +3,7 @@
 ## Connection types
 - `api`: user supplies an official API key (BYOK) and chooses a model. The key stays only in browser-local storage; it is never sent to or stored by the Lokr server.
 - `custom`: an owner-configured OpenAI-compatible base URL and model, stored with its API key in the browser only. Requests go directly to the configured endpoint; compatible endpoints must accept browser CORS and structured JSON output. Use HTTPS, or HTTP only for loopback. A custom endpoint receives the API key and the CV/job data disclosed for each task; its operator controls processing and retention. Redirects are rejected.
+- `9router`: an owner-configured 9Router base URL and model, using the same browser-local storage and privacy protections. Requests use `response_format: json_object` and include the required output schema in the prompt; Lokr still validates the result and evidence locally. JSON-object mode alone does not guarantee schema compliance.
 - `cli`: official CLI installed and authenticated in **runner's** execution environment (e.g., Codex CLI, Claude Code) if documented integration supports it and terms permit. Lokr does not proxy/capture tokens or simulate a first-party web client.
 - `local`: optional Ollama/local inference adapter (P1, not required for first vertical slice).
 
