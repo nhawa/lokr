@@ -52,7 +52,7 @@ Use Node.js server runtime for filesystem, CLI IPC and database connectivity, ne
 
 ## Runtime and trust boundaries
 1. Browser -> server: single-owner authenticated sessions and same-origin protection guard application APIs. First setup must be accessible only to the trusted owner.
-2. Server -> external API: only on user-triggered invocation; announce disclosure and provider.
+2. Browser -> external API: only on user-triggered invocation; disclose the selected provider and data sent. API keys remain in browser-local storage.
 3. Server -> CLI Runner: local authenticated IPC; send minimum necessary sanitized prompt and files; runner returns only bounded, parsed result.
 4. Runner -> provider CLI: use official installed tooling/auth; no token harvesting. Treat CLI subscription support as provider/tool specific and subject to TOS/technical validation.
 5. Server -> local storage: randomized opaque filename, path traversal prevention, ownership checks.
@@ -67,4 +67,4 @@ Use Node.js server runtime for filesystem, CLI IPC and database connectivity, ne
 - Parser availability does not gate web uploads. The worker reserves the single parser slot before claiming a job, and the database queue and lease fencing remain authoritative.
 
 ## Compatibility principle
-All AI features call `runTask(task, context, connection)` and never call `codex`, `claude` or a specific provider directly. See `docs/specs/AI_INTEGRATION.md`.
+Browser-direct AI features use task-specific clients for the selected BYOK provider; the planned shared `runTask(task, context, connection)` gateway is not yet the execution path. See `docs/specs/AI_INTEGRATION.md`.

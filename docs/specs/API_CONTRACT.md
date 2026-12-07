@@ -26,11 +26,12 @@ Supported codes: `malformed_request` (400), `validation_failed` (400), `export_r
 
 ## AI connections v1
 
-`GET /api/v1/ai-connections` returns provider metadata only: `id`, `kind`, `provider`, `model`, `isDefault`, and safe test-status timestamps. `PUT /api/v1/ai-connections` accepts only provider metadata (`id?`, `provider`, `model?`, `isDefault?`). API key, secret, token, and consent fields are rejected. BYOK API keys are stored only in browser-local storage and are never included in requests to this endpoint or persisted by the server.
+`GET /api/v1/ai-connections` returns OpenAI provider metadata only: `id`, `kind`, `provider`, `model`, `isDefault`, and safe test-status timestamps. `PUT /api/v1/ai-connections` accepts only provider metadata (`id?`, `provider`, `model?`, `isDefault?`). OpenRouter, 9Router, and custom endpoint configuration and all BYOK API keys remain in browser-local storage and are not sent to this endpoint or persisted by the server.
 
 ## CV enrichment jobs v1
 
 `POST /api/v1/cv-enrichment-jobs` creates a pending, owner-scoped enrichment job only; it does not invoke an AI provider or CLI. The request is `{ resumeId, resumeVersionId, revision, consent: { provider: "openai", dataLeavesMachine: true } }`. The server resolves the owned, reviewed source version and stores its current revision and SHA-256 text hash with the explicit consent snapshot. The response includes the opaque job ID, source IDs, revision, text hash, status and timestamps; it excludes CV text and any credentials.
+The running worker does not process these enrichment jobs; creating a job does not currently produce AI output and it can remain pending.
 
 `POST /api/v1/cv-enrichment-jobs/{jobId}/cancel` cancels only a pending job owned by the authenticated owner. An unknown, foreign, or non-pending job returns `not_found`.
 
@@ -39,7 +40,7 @@ Supported codes: `malformed_request` (400), `validation_failed` (400), `export_r
 
 ## AI match tasks v1
 
-`POST /api/v1/ai-match-tasks` requires a trusted authenticated session and accepts `{ "jobId", "resumeId", "resumeVersionId", "model", "consent": true }`. It creates an owner-scoped `pending` history record only when the job and ready, reviewed CV version belong to the owner. The browser invokes OpenAI directly; this endpoint never receives the CV text, job description, or API key.
+`POST /api/v1/ai-match-tasks` requires a trusted authenticated session and accepts `{ "jobId", "resumeId", "resumeVersionId", "model", "consent": true }`. It creates an owner-scoped `pending` history record only when the job and ready, reviewed CV version belong to the owner. The browser invokes the selected provider directly; this endpoint never receives the CV text, job description, or API key.
 
 The browser completes a task with `PATCH /api/v1/ai-match-tasks/{id}` and `{ "result": { "criteria": [...] } }`, or marks it failed with `{ "failureCode": "provider_error" | "timeout" | "network_error" | "invalid_response" | "internal_error" | "interrupted" }`. The server verifies quoted job requirements and CV evidence against the currently stored owner data, recomputes the deterministic heuristic score, and only accepts a transition from `pending`. Provider bodies and exception details are not stored. `GET /api/v1/ai-match-tasks` returns the newest 50 owner-scoped records; it marks pending tasks older than two minutes as failed with `failureCode: "interrupted"` because browser-direct tasks have no server worker. `DELETE /api/v1/ai-match-tasks/{id}` deletes one owner's history record.
 
@@ -49,7 +50,7 @@ Each history record contains task/source identifiers, job and CV labels/version,
 
 `GET /api/v1/interview-sessions` returns `{ "data": [InterviewSession] }` for the authenticated owner. `POST` accepts `{ applicationId, model, consent: true, result: { questions: [...] } }` and creates a saved session (201). Each question contains `question`, `rationale`, `talkingPoints`, `answerStructure`, `jobEvidence`, and `cvEvidence`; limits are 12 questions, 1,000 characters per question/rationale/evidence, 6 talking points of at most 500 characters each, and 2,000 characters per answer structure. The JSON result is limited to 65,536 bytes.
 
-The server requires an owned application with an active job and a ready, reviewed CV version. It verifies every job/CV evidence excerpt against the current stored source text before saving. Missing, archived, unowned, or unreviewed sources return 404; invalid consent, schema, or evidence returns 400. The browser sends the CV and job directly to OpenAI after explicit disclosure and consent; the server receives the generated questions/evidence, but never the source text or API key.
+The server requires an owned application with an active job and a ready, reviewed CV version. It verifies every job/CV evidence excerpt against the current stored source text before saving. Missing, archived, unowned, or unreviewed sources return 404; invalid consent, schema, or evidence returns 400. The browser sends the CV and job directly to the selected provider after explicit disclosure and consent; the server receives the generated questions/evidence, but never the source text or API key.
 
 `PATCH /api/v1/interview-sessions/{id}` accepts `{ answers: string[] }`, one answer per question, each at most 10,000 characters; answers are persisted for the owner. `DELETE` removes only the owner's session and returns 204. Session responses contain the application ID, model, validated question/evidence result, practice answers, and creation timestamp. Unknown fields are rejected; mutations require an authenticated owner and trusted origin.
 

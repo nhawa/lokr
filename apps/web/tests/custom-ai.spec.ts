@@ -141,3 +141,37 @@ test('switches back to the saved OpenAI connection only after activation', async
   await expect.poll(() => page.evaluate(() => localStorage.getItem('lokr.ai.custom.connection'))).toBeNull();
   await expect(page.getByText('OpenAI activated in this browser.')).toBeVisible();
 });
+
+test('shows a masked indicator only for a saved key and allows replacing or clearing it', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ status: 500, json: { detail: 'Unexpected API request in isolated test' } }));
+  await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
+  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [] } }));
+  await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
+  await page.route('**/api/v1/codex', route => route.fulfill({ json: { state: 'unavailable', message: 'Isolated test' } }));
+  await page.goto('/#/settings');
+  await page.getByLabel('AI provider', { exact: true }).selectOption('9router');
+  const key = page.getByLabel('Custom provider API key');
+  await expect(key).not.toHaveAttribute('placeholder');
+  await page.getByLabel('Custom provider base URL').fill('https://provider.example/v1');
+  await page.getByLabel('Custom provider model').fill('cx/gpt-6-luna');
+  await key.fill('synthetic-original-key');
+  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
+  await page.getByRole('button', { name: 'Save and activate' }).click();
+  await expect(key).toHaveAttribute('placeholder', '••••••••••••');
+  await expect(key).toHaveValue('');
+  await page.reload();
+  await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue('9router');
+  await expect(key).toHaveAttribute('placeholder', '••••••••••••');
+  await page.screenshot({ path: 'test-results/saved-key-mask.png', fullPage: true });
+  await page.getByLabel('Custom provider model').fill('cx/another-model');
+  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
+  await page.getByRole('button', { name: 'Save and activate' }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!).apiKey)).toBe('synthetic-original-key');
+  await key.fill('synthetic-replacement-key');
+  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
+  await page.getByRole('button', { name: 'Save and activate' }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!).apiKey)).toBe('synthetic-replacement-key');
+  await page.getByRole('button', { name: 'Clear custom provider' }).click();
+  await expect(key).not.toHaveAttribute('placeholder');
+  expect(await page.evaluate(() => localStorage.getItem('lokr.ai.custom.connection'))).toBeNull();
+});

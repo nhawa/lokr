@@ -18,16 +18,18 @@
 - Interview preparation is implemented against real owner-scoped applications, uses browser-direct BYOK with explicit consent, validates quoted evidence, and persists questions and practice answers. Synthetic browser, API, and isolated PostgreSQL checks passed with mocked provider output; live OpenAI calls are unverified.
 - Isolated Compose verification covered fresh authentication and synthetic PDF/DOCX extraction through the app, PostgreSQL, worker and parser. An upgrade from database migration 008 migrated a synthetic legacy PDF from UID 1001 to 20002, preserved its SHA-256 and mode, adopted it during owner setup, and reprocessed it without changing the original version. Real-browser login and CV listing used the unmocked API.
 - Paired PostgreSQL and CV-volume backup/restore was verified into a separate isolated Compose stack using synthetic PDF/DOCX, reviewed edits, a job and application history. Restored originals were reprocessed through the worker and parser, and the restored application was visible in a real browser.
+- Browser-direct BYOK supports OpenAI, OpenRouter, 9Router, and custom OpenAI-compatible endpoints. 9Router uses JSON-object mode with local result validation. Synthetic tailored-CV browser flows reached real OpenRouter and 9Router providers, while Lokr APIs were mocked; live-provider matching and interview flows remain unverified.
+- CV enrichment requests can be queued but the active worker does not process them. The UI's OpenAI disclosure does not reflect an active provider invocation and must be corrected before presenting this workflow as functional. Local CLI import is manual and never runs the CLI from the application.
 
 ## Stage 2 — AI Gateway and API BYOK
-- The API-key snapshot stores metadata only; the OpenAI key remains browser-local. The direct browser match flow has explicit per-task consent and validates returned quotes and heuristic scores.
+- The API-key snapshot stores OpenAI metadata only; all BYOK keys and custom provider configuration remain browser-local. Match, tailoring, and interview flows require per-task consent and validate their returned results and evidence.
 - Match-task history is persisted owner-scoped without source CV/job text, keys, or provider error bodies. Durable history is available; broader AI task lifecycle/retry processing remains future work.
 
 ## Stage 3 — Subscription CLI support
-Build separate restricted runner and IPC; verify safe no-tools mode. Implement Codex CLI PoC -> tests -> documented support; then Claude Code PoC -> tests -> documented support. Unsupported subscriptions/tools must show explicit limitation. Never implement unauthorized session reuse.
+The separate AI Runner returns `UNSUPPORTED` and has no live task transport. Build restricted runner and IPC; verify safe no-tools mode before enabling Codex or Claude tasks. The web application separately offers a localhost-only Codex checklist with a fixed prompt, executed from the web process; it is not the isolated task runner and is not connected to CV workflows. Unsupported subscriptions/tools must show explicit limitation.
 
 ## Stage 4 — Tailoring and interview prep
-- File-first tailoring is available from a saved job: consented OpenAI generation, source comparison, editable drafts, explicit review, and PDF export for the saved reviewed revision. Live-provider verification remains open.
+- File-first tailoring is available from a saved job: consented provider generation, source comparison, editable drafts, explicit review, and PDF export for the saved reviewed revision. Synthetic 9Router and OpenRouter generation passed in the browser with mocked Lokr APIs; complete live-provider deployment verification remains open.
 - Tailoring verification: Chrome used real Lokr APIs and isolated PostgreSQL locally and in Compose, with only the OpenAI response mocked. It reopened a saved draft, blocked export before review, downloaded a PDF, invalidated review on edit, and confirmed deletion left the source unchanged.
 - Interview questions, rationales, evidence, and answer practice are implemented; live-provider verification remains open.
 

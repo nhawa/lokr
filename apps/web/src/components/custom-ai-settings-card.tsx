@@ -74,10 +74,12 @@ export function CustomAISettingsForm({ provider, onActiveChange }: { provider: '
       if (!saved) throw new Error('Activate a custom provider before testing it.');
       await testCustomAIConnection(saved);
       const current = getCustomAIConnection();
-      if (!current || current.baseURL !== saved.baseURL || current.model !== saved.model || current.apiKey !== saved.apiKey) {
+      if (!current || current.baseURL !== saved.baseURL || current.model !== saved.model || current.apiKey !== saved.apiKey || current.responseFormat !== saved.responseFormat) {
         throw new Error('Custom provider settings changed during the test. Test the active settings again.');
       }
-      setNotice('The provider returned a model list. This does not guarantee access to the selected model.');
+      setNotice(saved.responseFormat === 'json_object'
+        ? '9Router returned a valid JSON-object response using the selected model. No CV or job data was sent.'
+        : 'The provider returned a model list. This does not guarantee access to the selected model.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not test the custom provider.');
     } finally {
@@ -89,12 +91,12 @@ export function CustomAISettingsForm({ provider, onActiveChange }: { provider: '
       {provider === 'openrouter' ? <p className="muted">Endpoint: https://openrouter.ai/api/v1</p> : <label className="form-field">Base URL<input aria-label="Custom provider base URL" value={baseURL} onChange={(event) => { setBaseURL(event.target.value); setConsented(false); }} placeholder={provider === '9router' ? 'https://your-9router.example/v1' : 'https://provider.example/v1'} disabled={busy} /></label>}
       {provider === '9router' && <p className="muted">9Router uses JSON object mode. Lokr validates the returned structure and source evidence before accepting results.</p>}
       <label className="form-field">Model<input aria-label="Custom provider model" value={model} onChange={(event) => { setModel(event.target.value); setConsented(false); }} placeholder="provider/model:version" disabled={busy} /></label>
-      <label className="form-field">API key<input aria-label="Custom provider API key" type="password" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setConsented(false); }} autoComplete="off" spellCheck="false" disabled={busy} /><small>{active ? 'Leave blank to keep the saved key.' : 'The key is stored only in this browser.'}</small></label>
+      <label className="form-field">API key<input aria-label="Custom provider API key" type="password" value={apiKey} placeholder={active ? '••••••••••••' : undefined} onChange={(event) => { setApiKey(event.target.value); setConsented(false); }} autoComplete="off" spellCheck="false" disabled={busy} /><small>{active ? 'Leave blank to keep the saved key.' : 'The key is stored only in this browser.'}</small></label>
       <p className="muted">{active ? `Active: ${activeDescription}` : 'Custom provider is not active.'}</p>
       {!active && initial.saved && <p className="muted">The existing provider at {initial.saved.baseURL} remains active until you save these settings.</p>}
       <fieldset className="privacy-consent">
         <legend>Privacy disclosure</legend>
-        <p>Testing sends your API key directly from your browser to the active custom base URL&apos;s /models endpoint. AI tasks send the key and the disclosed task data to the selected provider; its terms govern processing and retention. No CV or job data is sent by the connection test.</p>
+        <p>{provider === '9router' ? 'Testing sends a short JSON-object prompt and your API key directly from your browser to the active model’s /chat/completions endpoint. No CV or job data is sent. AI tasks send the disclosed CV or job data to the provider; its terms govern processing and retention.' : 'Testing sends your API key directly from your browser to the active custom base URL&apos;s /models endpoint. AI tasks send the key and the disclosed task data to the selected provider; its terms govern processing and retention. No CV or job data is sent by the connection test.'}</p>
         <label><input type="checkbox" checked={consented} onChange={(event) => setConsented(event.target.checked)} disabled={busy} />I understand and want to activate these custom provider settings.</label>
       </fieldset>
       {error && <Alert variant="destructive" className="status-alert"><CircleAlert size={16} aria-hidden="true" /><AlertDescription>{error}</AlertDescription></Alert>}

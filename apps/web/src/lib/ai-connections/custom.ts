@@ -56,26 +56,62 @@ export function deleteCustomAIConnection(): void {
   window.localStorage.removeItem(storageKey);
 }
 
+async function readBoundedJson(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('The provider returned an invalid JSON-object response.');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 16_384) throw new Error('The provider returned an invalid JSON-object response.');
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { throw new Error('The provider returned an invalid JSON-object response.'); }
+}
+
 export async function testCustomAIConnection(input: CustomAIConnection): Promise<void> {
   const connection = validateCustomAIConnection(input);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
+  const jsonProbe = connection.responseFormat === 'json_object';
+  const url = `${connection.baseURL}${jsonProbe ? '/chat/completions' : '/models'}`;
   try {
-    const response = await fetch(`${connection.baseURL}/models`, {
-      headers: { Authorization: `Bearer ${connection.apiKey}` },
+    const response = await fetch(url, {
+      method: jsonProbe ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${connection.apiKey}`, ...(jsonProbe ? { 'Content-Type': 'application/json' } : {}) },
+      ...(jsonProbe ? { body: JSON.stringify({ model: connection.model, messages: [{ role: 'user', content: 'Return a JSON object with boolean field ok set to true.' }], response_format: { type: 'json_object' } }) } : {}),
       credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
     });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) throw new Error('The provider rejected the API key or denied access.');
-      throw new Error('The provider could not complete the connection test.');
+      throw new Error(`The provider connection test failed (HTTP ${response.status}).`);
     }
-    const body: unknown = await response.json();
-    if (!body || typeof body !== 'object' || !('data' in body) || !Array.isArray(body.data)) {
+    const body: unknown = jsonProbe ? await readBoundedJson(response) : await response.json();
+    if (jsonProbe) {
+      const content = body && typeof body === 'object' && 'choices' in body && Array.isArray(body.choices) &&
+        body.choices[0] && typeof body.choices[0] === 'object' && 'message' in body.choices[0] &&
+        body.choices[0].message && typeof body.choices[0].message === 'object' && 'content' in body.choices[0].message &&
+        typeof body.choices[0].message.content === 'string' ? body.choices[0].message.content : null;
+      if (content === null) throw new Error('The provider returned an invalid JSON-object response.');
+      let result: unknown;
+      try { result = JSON.parse(content); } catch { throw new Error('The provider returned an invalid JSON-object response.'); }
+      if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) throw new Error('The provider returned an invalid JSON-object response.');
+    } else if (!body || typeof body !== 'object' || !('data' in body) || !Array.isArray(body.data)) {
       throw new Error('The provider returned an invalid model list.');
     }
   } catch (reason) {
     if (controller.signal.aborted) throw new Error('The connection test timed out.');
-    if (reason instanceof Error && ['The provider rejected the API key or denied access.', 'The provider could not complete the connection test.', 'The provider returned an invalid model list.'].includes(reason.message)) throw reason;
+    if (reason instanceof Error && /^(The provider rejected|The provider connection test failed|The provider returned an invalid)/.test(reason.message)) throw reason;
     throw new Error('Could not reach the provider from this browser. Check the URL, network, and CORS settings.');
   } finally {
     clearTimeout(timeout);

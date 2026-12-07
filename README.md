@@ -4,7 +4,7 @@
 
 Lokr is an open-source-oriented **job application manager** designed to bring the job search process into one private, organized workspace. Instead of juggling spreadsheets, multiple resume files, job boards, and disconnected AI chats, you can manage the entire application journey in one place.
 
-> **Project status: MVP v0.1 — under development.** The self-hosted stack includes owner setup/login, isolated resume parsing, an extraction worker, PostgreSQL, and explicit migrations. Resume, job, application-tracking, and dashboard foundations are implemented; AI-powered workflow and release hardening remain incomplete. This is not production-ready.
+> **Project status: MVP v0.1 — under development.** The self-hosted stack includes owner setup/login, isolated resume parsing, an extraction worker, PostgreSQL, and explicit migrations. Browser-direct AI matching, CV tailoring, and interview preparation are implemented; automated CV enrichment, CLI task execution, and release hardening remain incomplete. This is not production-ready.
 
 ## Why Lokr?
 
@@ -14,7 +14,7 @@ Lokr aims to make that workflow easier while keeping you in control:
 
 - **Self-hosted first:** Run Lokr on your own machine or infrastructure using Docker Compose.
 - **Single-user MVP:** One account owner per installation; data ownership is modeled explicitly for future extensibility.
-- **Bring your own AI (BYOK):** Configure supported AI APIs with your own key, or connect compatible officially supported AI CLI tools.
+- **Bring your own AI (BYOK):** Configure a supported AI API with your own key. The separate CLI task runner is not yet connected.
 - **Privacy-focused:** Store resumes and application records locally. Sending data to external AI providers must be explicit and transparent.
 - **Human-reviewed output:** AI helps analyze and draft content, but you remain responsible for reviewing resumes and submitting applications.
 
@@ -25,11 +25,13 @@ Lokr aims to make that workflow easier while keeping you in control:
 | **Resume Manager** | Implemented: private PDF/DOCX uploads, extraction, review, and version history. |
 | **Job Manager** | Implemented: save and manage job opportunities separately from applications. |
 | **Application Tracker** | Implemented: persistent stages, notes, history, and explicit next actions. |
-| **AI Resume Matching** | Not implemented: provider-backed analysis and evidence-linked scoring remain planned. |
+| **AI Resume Matching** | Implemented: consented provider-backed analysis, source-linked evidence, heuristic scoring, and saved history. |
 | **Tailored Resumes** | Implemented: generate from a reviewed CV and saved job, edit and compare with the source, then review and download PDF. |
-| **Interview Preparation** | Partial: manual text practice exists; generated, CV-grounded preparation remains planned. |
+| **Interview Preparation** | Implemented: consented CV-grounded questions, evidence, saved sessions, and text practice. |
 | **Dashboard** | Implemented: application counts, recent activity, and outstanding next actions. |
-| **AI Settings** | Partial: BYOK settings and privacy disclosures exist; provider-backed task execution remains unfinished. |
+| **AI Settings** | Implemented: browser-local BYOK for OpenAI, OpenRouter, 9Router, and custom OpenAI-compatible endpoints. |
+| **CV Enrichment** | Incomplete: requests can be queued, but the active worker does not process them. Local CLI results can be imported manually for review. |
+| **Cover Letter** | Sample UI only; no AI generation is connected. |
 
 > **Important:** Resume-match ratings are explainable **heuristics**, not official applicant tracking system (ATS) scores or promises of interview success. Lokr must not invent qualifications, experience, or achievements when tailoring a resume.
 
@@ -49,18 +51,18 @@ To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed C
 
 ## AI Integrations
 
-Lokr is designed around a **provider-agnostic AI Gateway**. Resume matching, resume tailoring, and interview preparation share a consistent task contract instead of depending directly on any individual AI provider.
+Resume matching, tailoring, and interview preparation call the selected BYOK provider directly from the browser using validated task-specific contracts. A separate provider-agnostic AI Gateway and CLI task runner remain planned.
 
 | Connection type | Examples | MVP plan |
 | --- | --- | --- |
 | **AI API (BYOK)** | Supported providers using user-owned API keys | Primary integration path |
-| **AI CLI / subscription** | Codex CLI, Claude Code CLI | Proof of concept through a restricted, isolated AI Runner |
+| **AI CLI / subscription** | Codex CLI, Claude Code CLI | Separate task runner not connected; a localhost-only Codex checklist is available when configured |
 | **Additional CLI tools** | Kilo Code and other compatible tools | Evaluate after the adapter contract is stable |
 | **Local inference** | Ollama | Potential follow-up, not guaranteed for the first release |
 
 **A subscription is not the same as API access.** Whether a CLI-backed subscription can be used depends on its official supported interfaces and terms. Lokr will not scrape session cookies, extract authentication tokens, or impersonate first-party clients.
 
-The optional **AI Runner** will execute only explicitly supported CLI integrations in a restricted environment, separate from the web application. Non-AI functionality and API-based connections must remain usable without this runner.
+The separate **AI Runner** does not yet execute AI tasks. An independent, localhost-only Codex checklist in Settings invokes a fixed read-only prompt from the web process when explicitly configured; it is not connected to CV matching, tailoring, or interview preparation. Non-AI and API-based features do not require it.
 
 In Settings → **AI provider (BYOK)**, choose OpenRouter, 9Router, or Custom OpenAI-compatible. For 9Router, enter its base URL ending in `/v1` and a model such as `cx/gpt-6-luna`. 9Router uses JSON-object mode; Lokr validates the response locally. Other custom providers must support JSON-schema responses. The endpoint, model, and key remain in the current browser; requests go directly to that endpoint and require browser CORS. Choose only a provider you trust: it receives the key and task data. HTTPS is required except for local loopback addresses. Select OpenAI and activate its saved connection to switch back.
 

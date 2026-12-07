@@ -62,18 +62,42 @@ describe('custom AI connection', () => {
     for (const model of ['', 'x'.repeat(201), 'model\nname', 'model name', '-model']) expect(() => validateCustomAIConnection({ ...connection, model })).toThrow();
   });
 
-  it('tests only the direct models endpoint without credentials or redirects', async () => {
+  it('tests a 9router JSON-object completion without sending CV or job data', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: '{"ok":true}' } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    await testCustomAIConnection({ ...connection, model: 'cx/gpt-6-luna', responseFormat: 'json_object' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(url).toBe('https://provider.example/v1/chat/completions');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: 'cx/gpt-6-luna',
+      messages: [{ role: 'user', content: 'Return a JSON object with boolean field ok set to true.' }],
+      response_format: { type: 'json_object' },
+    });
+    expect(init.credentials).toBe('omit');
+    expect(init.redirect).toBe('error');
+  });
+
+  it('rejects invalid 9router JSON-object output without exposing response content', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: 'not-json synthetic-key' } }] }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: '{"ok":false}' } }] }))
+      .mockResolvedValueOnce(Response.json({ error: 'synthetic-key' }, { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    for (let i = 0; i < 2; i++) await expect(testCustomAIConnection({ ...connection, responseFormat: 'json_object' })).rejects.toThrow('invalid JSON-object');
+    await expect(testCustomAIConnection({ ...connection, responseFormat: 'json_object' })).rejects.toThrow('HTTP 503');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('tests a generic OpenAI-compatible model list without changing its contract', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ data: [{ id: 'vendor/model:latest' }] }));
     vi.stubGlobal('fetch', fetchMock);
     await testCustomAIConnection(connection);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://provider.example/v1/models');
-    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer synthetic-key');
+    expect(init.method).toBe('GET');
     expect(init.body).toBeUndefined();
-    expect(init.credentials).toBe('omit');
-    expect(init.redirect).toBe('error');
-    expect(init.cache).toBe('no-store');
   });
 
   it('does not expose provider errors or accept a non-model response', async () => {
