@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { ArrowLeft, ArrowRight, BriefcaseBusiness, Check, CheckCircle2, ChevronDown, CircleAlert, Clipboard, Download, FileText, Files, LayoutDashboard, ListChecks, Menu, MessagesSquare, Plus, Search, Settings, Upload, WandSparkles, X } from 'lucide-react';
 import { createSample, emptyWorkspace, filteredApplications, reviewDocument, stageLabel, stages, updateStage, validateUpload, type Application, type Job, type Resume, type Stage, type WorkspaceData } from '../lib/workspace-data';
 import { renderResumeTemplate, toResumeTemplateData } from '../lib/resume-template';
-import { createResume, getVersion, listResumes, listVersions, retryExtraction, reviewVersion, saveVersionContent, uploadVersion } from '../lib/resumes/client';
+import { archiveResume, createResume, getVersion, listResumes, listVersions, retryExtraction, reviewVersion, saveVersionContent, uploadVersion } from '../lib/resumes/client';
 import { cancelCvEnrichmentJob, createCvEnrichmentJob, createLocalImportManifest, importLocalOutput, listCvEnrichmentArtifacts, reviewCvEnrichmentArtifact } from '../lib/cv-enrichment/client';
 import { createLocalCliTemplate } from '../lib/cv-enrichment/local-cli-template';
 import type { CvEnrichmentArtifactResponse, CvEnrichmentJobResponse, LocalImportArtifactResponse, LocalImportManifestResponse } from '../lib/cv-enrichment/contract';
@@ -39,7 +39,7 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('
 const reviewState = (detail: ResumeVersionDetail): Resume['reviewState'] => detail.reviewStatus === 'reviewed' ? 'reviewed' : detail.extractionStatus === 'ready' ? 'pending' : 'unparsed';
 const activeText = (detail: ResumeVersionDetail) => detail.content ? (detail.content.source === 'parsed' ? detail.content.parsedText : detail.content.editedText) ?? '' : '';
 const apiResume = (summary: ResumeSummary, detail: ResumeVersionDetail): Resume => ({ id: detail.id, resumeId: summary.id, versionId: detail.id, revision: detail.content?.revision, apiBacked: true, name: summary.label, reviewState: reviewState(detail), extractionStatus: detail.extractionStatus, extractionFailureCategory: detail.extractionFailureCategory, text: activeText(detail), createdAt: detail.createdAt });
-type WorkspaceContextValue = { data: WorkspaceData; update: (data: WorkspaceData, message: string) => void; updateVersion: (detail: ResumeVersionDetail) => void; addVersion: (source: Resume, detail: ResumeVersionDetail) => void; heading: (title: string, body: string, actions?: ReactNode) => ReactNode };
+type WorkspaceContextValue = { data: WorkspaceData; update: (data: WorkspaceData, message: string) => void; updateVersion: (detail: ResumeVersionDetail) => void; addVersion: (source: Resume, detail: ResumeVersionDetail) => void; removeResume: (resumeId: string) => void; heading: (title: string, body: string, actions?: ReactNode) => ReactNode };
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 function Action({ children, href, onClick, primary, secondary, disabled, label, type = 'button' }: { children: ReactNode; href?: string; onClick?: () => void; primary?: boolean; secondary?: boolean; disabled?: boolean; label?: string; type?: 'button' | 'submit' }) {
@@ -81,6 +81,7 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
   const fixture = params.get('fixture') || '';
   const fixtureBlock = params.get('block') || '';
   const [storedData, setStoredData] = useState<WorkspaceData>(createSample);
+  const archivedResumeIds = useRef(new Set<string>());
   const [menuOpen, setMenuOpen] = useState(false);
   const uploadOpen = rawView === 'cv' && id === 'upload';
   const [notice, setNotice] = useState('');
@@ -100,7 +101,7 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
       try {
         const summaries = await listResumes();
         const remote = (await Promise.all(summaries.map(async item => (await listVersions(item.id)).map(detail => apiResume(item, detail))))).flat();
-        if (active) setStoredData(current => ({ ...current, resumes: [...remote, ...current.resumes.filter(item => item.apiBacked && !remote.some(version => version.id === item.id))] }));
+        if (active) setStoredData(current => ({ ...current, resumes: [...remote.filter(item => !item.resumeId || !archivedResumeIds.current.has(item.resumeId)), ...current.resumes.filter(item => item.apiBacked && !archivedResumeIds.current.has(item.resumeId || '') && !remote.some(version => version.id === item.id))] }));
       } catch (error) {
         if (active) setNotice(error instanceof Error ? `Resume service unavailable: ${error.message}` : 'Resume service unavailable.');
       }
@@ -110,7 +111,12 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3200); return () => window.clearTimeout(timer); }, [notice]);
   const update = (next: WorkspaceData, message: string) => { setStoredData(next); setNotice(message); };
   const updateVersion = (detail: ResumeVersionDetail) => setStoredData(current => ({ ...current, resumes: current.resumes.map(item => item.resumeId === detail.resumeId && item.versionId === detail.id ? { ...item, revision: detail.content?.revision, reviewState: reviewState(detail), extractionStatus: detail.extractionStatus, extractionFailureCategory: detail.extractionFailureCategory, text: activeText(detail) } : item) }));
-  const addVersion = (source: Resume, detail: ResumeVersionDetail) => setStoredData(current => ({ ...current, resumes: [{ ...source, id: detail.id, versionId: detail.id, revision: detail.content?.revision, reviewState: reviewState(detail), extractionStatus: detail.extractionStatus, extractionFailureCategory: detail.extractionFailureCategory, text: activeText(detail), createdAt: detail.createdAt }, ...current.resumes.filter(item => item.id !== detail.id)] }));
+  const addVersion = (source: Resume, detail: ResumeVersionDetail) => setStoredData(current => archivedResumeIds.current.has(detail.resumeId) ? current : ({ ...current, resumes: [{ ...source, id: detail.id, versionId: detail.id, revision: detail.content?.revision, reviewState: reviewState(detail), extractionStatus: detail.extractionStatus, extractionFailureCategory: detail.extractionFailureCategory, text: activeText(detail), createdAt: detail.createdAt }, ...current.resumes.filter(item => item.id !== detail.id)] }));
+  const removeResume = (resumeId: string) => {
+    archivedResumeIds.current.add(resumeId);
+    setStoredData(current => ({ ...current, resumes: current.resumes.filter(item => item.resumeId !== resumeId) }));
+    setNotice('CV archived.');
+  };
   const stageSelect = (next: string) => { setStageFilter(next); go(`#/sample-applications${next ? `?stage=${next}` : ''}`); };
   const apps = filteredApplications(data, search, stageFilter, order);
   const openApp = data.applications.find(item => item.id === id);
@@ -149,7 +155,7 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
   function settingsView() { return <>{heading('Settings', 'AI connections, data sharing, and local tool status.')}<div className="settings-grid"><div className="settings-notice" role="status"><CircleAlert size={18} aria-hidden="true" /><p>API keys stay in this browser&apos;s local storage and are never sent to or retained by the server.</p></div><ByokSettingsCard /><CodexRunnerCard /><Panel id="settings-status" className="settings-status" title="Local workspace status"><dl className="key-values"><div><dt>API provider</dt><dd>OpenAI and custom OpenAI-compatible BYOK available</dd></div><div><dt>CLI provider</dt><dd>Codex requires its separate restricted runner</dd></div><div><dt>AI features</dt><dd>Run only after you explicitly choose a provider and confirm the privacy disclosure.</dd></div></dl></Panel></div></>;
   }
   return (
-    <WorkspaceContext.Provider value={{ data, update, updateVersion, addVersion, heading }}>
+    <WorkspaceContext.Provider value={{ data, update, updateVersion, addVersion, removeResume, heading }}>
       <div className="lokr-app">
         <aside className="lokr-sidebar">{nav}</aside>
         <div className="mobile-top">
@@ -233,6 +239,7 @@ function MarkdownPreview({ text, label = 'CV live preview' }: { text: string; la
 function DocumentEditor({ doc }: { doc: Resume }) {
   const [uploadCount, setUploadCount] = useState(0);
   const workspace = useWorkspace(); const [text, setText] = useState(doc.text); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [enrichmentJob, setEnrichmentJob] = useState<CvEnrichmentJobResponse | null>(null); const [enrichmentError, setEnrichmentError] = useState(''); const [enrichmentBusy, setEnrichmentBusy] = useState(false); const dirty = text !== doc.text;
+  const [archiving, setArchiving] = useState(false);
   const previousServerText = useRef(doc.text);
   useEffect(() => {
     const previous = previousServerText.current;
@@ -387,6 +394,24 @@ function DocumentEditor({ doc }: { doc: Resume }) {
   const save = async () => { if (busy || !dirty) return; setBusy(true); setError(''); try { if (doc.apiBacked && doc.resumeId && doc.versionId && doc.revision) replaceVersion(await saveVersionContent(doc.resumeId, doc.versionId, text, doc.revision), 'CV changes saved. Review is required again.'); else workspace.update({ ...workspace.data, resumes: workspace.data.resumes.map(item => item.id === doc.id ? { ...item, text, reviewState: item.reviewState === 'reviewed' ? 'pending' : item.reviewState } : item), drafts: workspace.data.drafts.map(item => item.id === doc.id ? { ...item, text, reviewState: item.reviewState === 'reviewed' ? 'pending' : item.reviewState } : item) }, 'CV changes saved locally.'); } catch (reason) { setError(reason instanceof Error ? reason.message : 'CV changes could not be saved.'); } finally { setBusy(false); } };
   const review = async () => { if (busy || doc.reviewState !== 'pending') return; setBusy(true); setError(''); try { if (doc.apiBacked && doc.resumeId && doc.versionId && doc.revision) replaceVersion(await reviewVersion(doc.resumeId, doc.versionId, doc.revision), 'Document marked as reviewed.'); else workspace.update(reviewDocument(workspace.data, doc.id, now()), 'Document marked as reviewed.'); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Document could not be reviewed.'); } finally { setBusy(false); } };
   const preview = () => document.getElementById('cv-preview')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  const archive = async () => {
+    if (!doc.resumeId || busy || archiving) return;
+    const warning = dirty ? ' Unsaved changes will be discarded.' : '';
+    if (!window.confirm(`Archive ${doc.name} and all its versions? The uploaded files and history will be preserved.${warning}`)) return;
+    const source = document.querySelector<HTMLTextAreaElement>('#cv-source');
+    if (source) source.readOnly = true;
+    setArchiving(true); setBusy(true); setError('');
+    try {
+      await archiveResume(doc.resumeId);
+      workspace.removeResume(doc.resumeId);
+      go('#/cv');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'CV could not be archived.');
+    } finally {
+      if (source) source.readOnly = false;
+      setArchiving(false); setBusy(false);
+    }
+  };
   const createEnrichment = async () => {
     if (!doc.apiBacked || !doc.resumeId || !doc.versionId || !doc.revision || doc.reviewState !== 'reviewed' || enrichmentBusy) return;
     setEnrichmentBusy(true); setEnrichmentError('');
@@ -479,7 +504,7 @@ function DocumentEditor({ doc }: { doc: Resume }) {
       setReviewingArtifactId(null);
     }
   };
-  return <>{workspace.heading('CV editor', `${doc.name} · ${reviewLabel}. Edit the extracted source text with a live preview.`, <><Action href="#/cv/upload" secondary><Upload size={16} />Upload CV</Action><Action onClick={preview} secondary>Preview</Action><Action onClick={() => void save()} primary disabled={!dirty || busy}>Save</Action><Action href="#/cv" secondary><ArrowLeft size={16} />Back to CVs</Action></>)}
+  return <>{workspace.heading('CV editor', `${doc.name} · ${reviewLabel}. Edit the extracted source text with a live preview.`, <><Action href="#/cv/upload" secondary><Upload size={16} />Upload CV</Action><Action onClick={preview} secondary>Preview</Action><Action onClick={() => void save()} primary disabled={!dirty || busy || archiving}>Save</Action>{doc.apiBacked && doc.resumeId && <Action onClick={() => void archive()} secondary disabled={busy || archiving}>{archiving ? 'Archiving CV' : 'Archive CV'}</Action>}<Action href="#/cv" secondary><ArrowLeft size={16} />Back to CVs</Action></>)}
     {doc.apiBacked && doc.resumeId && <Panel id="cv-versions" title="CV versions"><p className="muted">Select a version to view or edit it. Uploading another file adds a version to this CV.</p><div className="item-list">{workspace.data.resumes.filter(item => item.resumeId === doc.resumeId).map(item => <ListItem key={item.id} title={item.id === doc.id ? 'Current version' : 'Other version'} subtitle={`${date(item.createdAt)} ${time(item.createdAt)} · ${item.versionId}`} status={<span className="pill">{item.extractionStatus === 'queued' ? 'Queued' : item.extractionStatus === 'processing' ? 'Processing' : item.extractionStatus === 'failed' ? 'Failed' : item.reviewState === 'reviewed' ? 'Reviewed' : 'Needs review'}</span>} pressed={item.id === doc.id} onClick={() => { if (item.id !== doc.id && (!dirty || window.confirm('Discard unsaved changes and switch versions?'))) go(`#/cv/${item.id}`); }} label={`Open version ${item.versionId}`} />)}</div><h3>Upload a new version</h3>{uploadCount > 0 && <p role="status">Version uploaded. Select it above to view its extraction status.</p>}<UploadForm key={uploadCount} onSave={async file => { const detail = await uploadVersion(doc.resumeId!, file); workspace.addVersion(doc, detail); setUploadCount(count => count + 1); }} /></Panel>}
     {doc.extractionStatus && <section aria-label="Extraction status"><p role="status">Extraction status: {doc.extractionStatus === 'queued' ? 'Queued' : doc.extractionStatus === 'processing' ? 'Processing' : doc.extractionStatus === 'ready' ? 'Ready' : 'Failed'}</p>{doc.extractionStatus === 'failed' && <p>{doc.extractionFailureCategory === 'unsupported_document' ? 'This document is not supported.' : doc.extractionFailureCategory === 'unreadable_document' ? 'This document could not be read. Try another file.' : 'Extraction is temporarily unavailable.'}</p>}{pollStopped && pendingExtraction && <p>Automatic status updates stopped. Refresh to check again.</p>}{statusError && <p className="form-error" role="alert">{statusError}</p>}<div className="form-actions"><Action secondary disabled={statusBusy} onClick={() => void refreshExtraction(false)}>Refresh status</Action>{doc.extractionStatus === 'failed' && doc.extractionFailureCategory === 'processing_unavailable' && <Action secondary disabled={statusBusy} onClick={() => void refreshExtraction(true)}>Retry extraction</Action>}</div></section>}
     {doc.apiBacked && (candidateBusy || candidate) && <p className="muted">Cancel or reject closes this preview only; a separate candidate may still finish processing and remain in version history.</p>}

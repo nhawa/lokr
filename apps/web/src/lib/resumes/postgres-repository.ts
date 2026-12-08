@@ -39,6 +39,18 @@ export class PostgresResumeRepository implements ResumeRepository {
     return { id, label, createdAt: time.toISOString(), updatedAt: time.toISOString(), latestVersion: null };
   }
 
+  async archive(owner: OwnerContext, resumeId: string): Promise<boolean> {
+    return getDatabase().transaction(async transaction => {
+      const time = now();
+      const [archived] = await transaction.update(resumes).set({ archivedAt: time, updatedAt: time })
+        .where(and(eq(resumes.id, resumeId), eq(resumes.ownerId, owner.ownerId), isNull(resumes.archivedAt)))
+        .returning({ id: resumes.id });
+      if (!archived) return false;
+      await transaction.insert(resumeAuditEvents).values({ id: createOpaqueId('audit'), resumeId, ownerId: owner.ownerId, eventType: 'resume_archived', createdAt: time });
+      return true;
+    });
+  }
+
   async list(owner: OwnerContext, query: PaginationQuery): Promise<ResumeListResponse> {
     const offset = offsetFromCursor(query.cursor);
     const ordering = query.direction === 'asc' ? asc(resumes.createdAt) : desc(resumes.createdAt);

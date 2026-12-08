@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 
-import { resumeExtractionJobs, resumeVersions } from './schema';
+import { resumeExtractionJobs, resumes, resumeVersions } from './schema';
 import { isRetryableFailure, MAX_AUTOMATIC_ATTEMPTS, type ExtractionFailureCategory } from '@lokr/core/resumes/extraction-job';
 
 import type { DatabaseClient } from './client';
@@ -60,15 +60,18 @@ export class ResumeExtractionJobRepository {
       const [job] = await transaction
         .select({ id: resumeExtractionJobs.id })
         .from(resumeExtractionJobs)
+        .innerJoin(resumeVersions, eq(resumeVersions.id, resumeExtractionJobs.versionId))
+        .innerJoin(resumes, eq(resumes.id, resumeVersions.resumeId))
         .where(
           and(
             eq(resumeExtractionJobs.status, 'queued'),
+            isNull(resumes.archivedAt),
             or(isNull(resumeExtractionJobs.nextAttemptAt), lte(resumeExtractionJobs.nextAttemptAt, sql`clock_timestamp()`)),
           ),
         )
         .orderBy(asc(resumeExtractionJobs.createdAt))
         .limit(1)
-        .for('update', { skipLocked: true });
+        .for('update', { of: [resumes, resumeExtractionJobs], skipLocked: true });
 
       if (!job) return null;
 

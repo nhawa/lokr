@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDatabaseConnection, ResumeExtractionJobRepository, resumeExtractionJobs, resumeFiles, resumes, resumeVersions } from '@lokr/database';
+import { createDatabaseConnection, ResumeExtractionJobRepository, resumeAuditEvents, resumeExtractionJobs, resumeFiles, resumes, resumeVersions } from '@lokr/database';
 import type { DatabaseConnection } from '@lokr/database';
 import type * as DatabaseModule from '@lokr/database';
 import type * as BackendModule from './backend';
@@ -73,6 +73,63 @@ describe('extraction retry API', () => {
   });
   beforeEach(async () => { await connection!.sql.unsafe(`TRUNCATE TABLE ${quotedSchema}.resumes CASCADE`); files.clear(); afterPut = undefined; });
   afterAll(async () => { if (connection) { try { await connection.sql.unsafe(`DROP SCHEMA IF EXISTS ${quotedSchema} CASCADE`); } finally { await connection.close(); } } });
+
+  it('archives only the owner’s active resume while preserving versions and files', async () => {
+    const { resumeId, versionId, jobId } = await seed();
+    const context = { ownerId: owner };
+    expect(await repository.archive({ ownerId: 'owner_other_123' }, resumeId)).toBe(false);
+    expect(await repository.archive(context, id('resume'))).toBe(false);
+    expect((await repository.list(context, { limit: 25, direction: 'desc' })).data.map(row => row.id)).toContain(resumeId);
+    expect(await Promise.all([repository.archive(context, resumeId), repository.archive(context, resumeId)]).then(results => results.sort())).toEqual([false, true]);
+    expect((await repository.list(context, { limit: 25, direction: 'desc' })).data.map(row => row.id)).not.toContain(resumeId);
+    await expect(repository.listVersions(context, resumeId)).rejects.toMatchObject({ code: 'not_found' });
+    const [parent] = await connection!.db.select().from(resumes).where(eq(resumes.id, resumeId));
+    expect(parent.archivedAt).toBeInstanceOf(Date);
+    expect(await connection!.db.select().from(resumeVersions).where(eq(resumeVersions.id, versionId))).toHaveLength(1);
+    expect(await connection!.db.select().from(resumeFiles).where(eq(resumeFiles.versionId, versionId))).toHaveLength(1);
+    expect(await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, jobId))).toHaveLength(1);
+    const events = await connection!.db.select().from(resumeAuditEvents).where(eq(resumeAuditEvents.resumeId, resumeId));
+    expect(events.filter(event => event.eventType === 'resume_archived')).toHaveLength(1);
+  });
+
+  it('does not claim queued or recovered extraction jobs for archived CVs', async () => {
+    const queued = await seed();
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'queued', extractionFailureCategory: null }).where(eq(resumeVersions.id, queued.versionId));
+    await connection!.db.update(resumeExtractionJobs).set({ status: 'queued', failureCategory: null }).where(eq(resumeExtractionJobs.id, queued.jobId));
+    const workers = new ResumeExtractionJobRepository(connection!.db);
+    expect(await repository.archive({ ownerId: owner }, queued.resumeId)).toBe(true);
+    expect((await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, queued.jobId)))[0].status).toBe('queued');
+    expect((await connection!.db.select().from(resumeVersions).where(eq(resumeVersions.id, queued.versionId)))[0].extractionStatus).toBe('queued');
+    expect(await workers.claimNext('worker', 'lease')).toBeNull();
+
+    const running = await seed();
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'processing', extractionFailureCategory: null }).where(eq(resumeVersions.id, running.versionId));
+    await connection!.db.update(resumeExtractionJobs).set({ status: 'processing', attempts: 1, failureCategory: null, leaseExpiresAt: new Date(0) }).where(eq(resumeExtractionJobs.id, running.jobId));
+    expect(await repository.archive({ ownerId: owner }, running.resumeId)).toBe(true);
+    expect(await workers.claimNext('worker', 'lease')).toBeNull();
+    expect((await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, running.jobId)))[0].status).toBe('queued');
+  });
+
+  it('does not claim while an archive transaction holds the resume lock', async () => {
+    const { resumeId, versionId, jobId } = await seed();
+    await connection!.db.update(resumeVersions).set({ extractionStatus: 'queued', extractionFailureCategory: null }).where(eq(resumeVersions.id, versionId));
+    await connection!.db.update(resumeExtractionJobs).set({ status: 'queued', failureCategory: null }).where(eq(resumeExtractionJobs.id, jobId));
+    const { promise: lockAcquired, resolve: locked } = Promise.withResolvers<void>();
+    const { promise: proceed, resolve: release } = Promise.withResolvers<void>();
+    const archive = connection!.db.transaction(async tx => {
+      await tx.update(resumes).set({ archivedAt: new Date() }).where(eq(resumes.id, resumeId));
+      locked();
+      await proceed;
+    });
+    await lockAcquired;
+    try {
+      expect(await new ResumeExtractionJobRepository(connection!.db).claimNext('worker', 'lease')).toBeNull();
+    } finally {
+      release();
+      await archive;
+    }
+    expect((await connection!.db.select().from(resumeExtractionJobs).where(eq(resumeExtractionJobs.id, jobId)))[0].status).toBe('queued');
+  });
 
   it('lists full versions newest first and isolates missing, archived, and other owners’ resumes', async () => {
     const { resumeId, versionId } = await seed();

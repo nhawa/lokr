@@ -13,6 +13,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const detail = body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string' ? body.detail : 'Resume request could not be completed.';
     throw new ResumeApiError(detail, response.status);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -25,6 +26,9 @@ export async function listResumes(): Promise<ResumeSummary[]> {
     cursor = page.page.nextCursor;
   } while (cursor);
   return resumes;
+}
+export function archiveResume(resumeId: string): Promise<void> {
+  return request(`/${encodeURIComponent(resumeId)}`, { method: 'DELETE' });
 }
 export async function listVersions(resumeId: string): Promise<ResumeVersionDetail[]> {
   return (await request<{ data: ResumeVersionDetail[] }>(`/${resumeId}/versions`)).data;

@@ -20,7 +20,7 @@ Owner can install Lokr, add CV, save job, check fit, review tailored CV draft, l
 9. Dashboard with application counts and recent activity.
 
 ## Functional requirements
-- **F01 CV:** upload PDF/DOCX (configurable size limit), store original, extract normalized text, support versioning, preview and owner correction. Reject invalid formats, safe file names, and avoid executing embedded document content.
+- **F01 CV:** upload PDF/DOCX (configurable size limit), store original, extract normalized text, support versioning, preview and owner correction. Archive a CV to hide all its versions from active use while retaining files and historical references; archiving is not permanent deletion. Reject invalid formats, safe file names, and avoid executing embedded document content.
 - **F02 Jobs:** create/read/update/archive jobs; preserve full job description and original URL; manual entry only.
 - **F03 Applications:** link to job, selected CV version, status (`saved`, `applied`, `screening`, `interview`, `offer`, `rejected`, `withdrawn`), timestamps, note history.
 - **F04 AI Settings:** choose active AI connection, test connectivity, model and optional limits; handle unavailable CLI and invalid API key clearly.

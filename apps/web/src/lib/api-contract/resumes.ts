@@ -14,6 +14,7 @@ import {
 export const RESUMES_CONTRACT_VERSION = 'v1';
 export const resumeRoutes = {
   collection: '/api/v1/resumes',
+  item: '/api/v1/resumes/{resumeId}',
   versions: '/api/v1/resumes/{resumeId}/versions',
   version: '/api/v1/resumes/{resumeId}/versions/{versionId}',
   content: '/api/v1/resumes/{resumeId}/versions/{versionId}/content',

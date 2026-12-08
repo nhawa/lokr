@@ -242,6 +242,46 @@ test('uploads reject disguised content and keep valid files queued for extractio
   expect(uploaded).toBe(1);
 });
 
+test('archiving a CV protects unsaved edits and handles failure before removing every version', async ({ page }) => {
+  const resumeId = 'archive-resume';
+  const timestamp = '2025-01-01T00:00:00.000Z';
+  const version = (id: string) => ({
+    id, resumeId, version: 1, createdAt: timestamp, updatedAt: timestamp,
+    extractionStatus: 'ready', reviewStatus: 'needs_review', extractionFailureCategory: null,
+    content: { source: 'parsed', parsedText: 'Synthetic source', editedText: null, revision: 'revision-1' },
+  });
+  let attempts = 0;
+  await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [{ id: resumeId, label: 'Synthetic CV', createdAt: timestamp }], page: { nextCursor: null } } }));
+  await page.route(`**/api/v1/resumes/${resumeId}/versions`, route => route.fulfill({ json: { data: [version('version-one'), version('version-two')] } }));
+  await page.route(`**/api/v1/resumes/${resumeId}`, route => {
+    expect(route.request().method()).toBe('DELETE');
+    attempts++;
+    return attempts === 1 ? route.fulfill({ status: 404, json: { detail: 'CV not found.' } }) : route.fulfill({ status: 204 });
+  });
+  await page.goto('/#/cv/version-one');
+  const source = page.getByLabel('CV source (Markdown)');
+  await expect(source).toHaveValue('Synthetic source');
+  await source.fill('Unsaved synthetic changes');
+  page.once('dialog', async dialog => {
+    expect(dialog.message()).toContain('Unsaved changes will be discarded');
+    await dialog.dismiss();
+  });
+  await page.getByRole('button', { name: 'Archive CV' }).click();
+  expect(attempts).toBe(0);
+  await expect(source).toHaveValue('Unsaved synthetic changes');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Archive CV' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'CV not found.' })).toBeVisible();
+  await expect(source).toHaveValue('Unsaved synthetic changes');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Archive CV' }).click();
+  await expect(page).toHaveURL(/#\/cv$/);
+  await expect(page.getByRole('heading', { name: 'My CVs' })).toBeVisible();
+  await expect(page.locator('#cv-documents')).not.toContainText('Synthetic CV');
+  await expect(page.locator('.live-notice')).toContainText('CV archived.');
+  expect(attempts).toBe(2);
+});
+
 test('dashboard handles empty, loading and error states', async ({ page }) => {
   const { promise: pending, resolve: release } = Promise.withResolvers<void>();
   let requests = 0;
