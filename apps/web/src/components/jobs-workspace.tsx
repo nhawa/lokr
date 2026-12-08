@@ -91,7 +91,7 @@ export function JobsWorkspace({ id }: { id?: string }) {
         <CardContent className="min-w-0 px-6 py-6 sm:px-8 sm:py-8">
           <section aria-labelledby="job-description-heading" className="max-w-3xl min-w-0">
             <h3 id="job-description-heading" className="text-sm font-semibold text-neutral-900">Job description</h3>
-            <p className="preview-copy job-description-copy break-words text-neutral-700">{job.description || 'No description added.'}</p>
+            <p className="preview-copy break-words text-neutral-700">{job.description || 'No description added.'}</p>
           </section>
           <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-6">
             <Button asChild><a href={`#/applications/new?jobId=${encodeURIComponent(job.id)}`}>Create application</a></Button>
