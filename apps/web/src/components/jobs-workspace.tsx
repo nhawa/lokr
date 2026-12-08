@@ -83,6 +83,25 @@ export function JobsWorkspace({ id }: { id?: string }) {
     <header className="page-heading"><div><h1>{isDetail ? 'Job detail' : 'Jobs'}</h1><p className="finding">{isDetail ? 'Saved job details' : 'Your saved jobs are separate from applications.'}</p></div><div className="heading-actions">{isDetail ? <Button variant="secondary" asChild><a href="#/jobs"><ArrowLeft size={16} />Back to jobs</a></Button> : <Button asChild><a href="#/jobs/new"><Plus size={16} />Add job</a></Button>}</div></header>
     {loading ? <p role="status">Loading jobs…</p> : error ? <div role="alert"><p>Couldn’t load jobs: {error}</p><Button variant="secondary" onClick={() => void load()}>Retry</Button></div> : isDetail ? job ? <><Card><CardHeader><CardTitle>{job.title} · {job.company}</CardTitle></CardHeader><CardContent><p className="preview-copy">{job.description || 'No description added.'}</p>{job.sourceUrl && <p><a href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open job posting <ArrowRight size={14} /></a></p>}<div className="heading-actions"><Button asChild><a href={`#/applications/new?jobId=${encodeURIComponent(job.id)}`}>Create application</a></Button><Button onClick={() => setEditing(true)}>Edit job</Button><Button variant="secondary" onClick={() => void archive()} disabled={archiving}>{archiving ? 'Archiving job' : 'Archive job'}</Button></div>{archiveError && <p className="form-error" role="alert">{archiveError}</p>}</CardContent></Card><JobMatch key={`${job.id}:${job.description}`} jobId={job.id} description={job.description} /></> : <div className="blank">Job not found. It may have been archived.</div> : <Card id="jobs-list"><CardHeader><CardTitle>Saved jobs</CardTitle></CardHeader><CardContent><div className="list-toolbar"><label className="search-input"><Search size={15} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search saved jobs" aria-label="Search saved jobs" /></label><span className="meta">{filtered.length} saved</span></div>{filtered.length ? <div className="item-list">{filtered.map(item => <a className="list-item" key={item.id} href={`#/jobs/${encodeURIComponent(item.id)}`}><span className="list-item-identity"><span className="list-item-copy"><b>{item.title}</b><small>{item.company}</small></span></span><span className="list-item-trailing"><ArrowRight size={16} /></span></a>)}</div> : <div className="blank">{search ? 'No saved jobs match this search.' : 'No saved jobs yet. Add a job to get started.'}</div>}</CardContent></Card>}
     {!loading && !error && isDetail && job && <TailoredCv jobId={job.id} description={job.description} />}
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader className="block border-b border-neutral-100 px-6 py-6 sm:px-8">
+          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-neutral-500">Saved opportunity</p>
+          <CardTitle className="break-words text-xl font-semibold leading-snug sm:text-2xl">{job.title} · {job.company}</CardTitle>
+        </CardHeader>
+        <CardContent className="min-w-0 px-6 py-6 sm:px-8 sm:py-8">
+          <section aria-labelledby="job-description-heading" className="max-w-3xl min-w-0">
+            <h3 id="job-description-heading" className="text-sm font-semibold text-neutral-900">Job description</h3>
+            <p className="preview-copy job-description-copy break-words text-neutral-700">{job.description || 'No description added.'}</p>
+          </section>
+          <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-6">
+            <Button asChild><a href={`#/applications/new?jobId=${encodeURIComponent(job.id)}`}>Create application</a></Button>
+            <Button variant="outline" onClick={() => setEditing(true)}>Edit job</Button>
+            <Button variant="secondary" onClick={() => void archive()} disabled={archiving}>{archiving ? 'Archiving job' : 'Archive job'}</Button>
+            {job.sourceUrl && <Button variant="ghost" asChild><a href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open job posting <ArrowRight size={14} /></a></Button>}
+          </div>
+          {archiveError && <p className="form-error" role="alert">{archiveError}</p>}
+        </CardContent>
+      </Card>
     <Dialog open={id === 'new' || editing} onOpenChange={open => { if (!open) { setEditing(false); if (id === 'new') window.location.hash = '/jobs'; } }}><DialogContent><DialogHeader><DialogTitle>{editing ? 'Edit job' : 'Add job'}</DialogTitle></DialogHeader><JobForm key={editing ? job?.id : 'new'} job={editing ? job : undefined} onSave={save} /></DialogContent></Dialog>
   </>;
 }
