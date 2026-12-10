@@ -2,14 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from './client';
-import { applicationEvents, applications, jobs, resumes, resumeVersions } from './schema';
+import { applicationEvents, applications, jobs, resumes, resumeVersions, tailoredDrafts } from './schema';
 
 export type ApplicationStatus = 'saved' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'withdrawn';
-export type Application = { id: string; jobId: string; resumeVersionId: string; status: ApplicationStatus; nextAction: { text: string; dueAt: string | null } | null; createdAt: string; updatedAt: string; job: { title: string; company: string }; resume: { label: string; version: number } };
+export type Application = { id: string; jobId: string; resumeVersionId: string; tailoredCv: { draftId: string; revision: string; text: string; reviewedAt: string | null } | null; status: ApplicationStatus; nextAction: { text: string; dueAt: string | null } | null; createdAt: string; updatedAt: string; job: { title: string; company: string }; resume: { label: string; version: number } };
+export type ApplicationSummary = Omit<Application, 'tailoredCv'> & { tailoredCv: Omit<NonNullable<Application['tailoredCv']>, 'text'> | null };
 export type ApplicationEvent = { id: string; type: string; oldStatus: string | null; newStatus: string | null; note: string | null; createdAt: string };
 
-const fields = { id: applications.id, jobId: applications.jobId, resumeVersionId: applications.resumeVersionId, status: applications.status, nextActionText: applications.nextActionText, nextActionDueAt: applications.nextActionDueAt, createdAt: applications.createdAt, updatedAt: applications.updatedAt, job: { title: jobs.title, company: jobs.company }, resume: { label: resumes.label, version: resumeVersions.version } };
-function serialize(row: { id: string; jobId: string; resumeVersionId: string; status: string; nextActionText: string | null; nextActionDueAt: Date | null; createdAt: Date; updatedAt: Date; job: { title: string; company: string }; resume: { label: string; version: number } }): Application {
+const fields = { id: applications.id, jobId: applications.jobId, resumeVersionId: applications.resumeVersionId, tailoredCv: applications.tailoredCv, status: applications.status, nextActionText: applications.nextActionText, nextActionDueAt: applications.nextActionDueAt, createdAt: applications.createdAt, updatedAt: applications.updatedAt, job: { title: jobs.title, company: jobs.company }, resume: { label: resumes.label, version: resumeVersions.version } };
+function serialize(row: { id: string; jobId: string; resumeVersionId: string; tailoredCv: Application['tailoredCv']; status: string; nextActionText: string | null; nextActionDueAt: Date | null; createdAt: Date; updatedAt: Date; job: { title: string; company: string }; resume: { label: string; version: number } }): Application {
   const { nextActionText, nextActionDueAt, ...application } = row;
   return { ...application, status: row.status as ApplicationStatus, nextAction: nextActionText === null ? null : { text: nextActionText, dueAt: nextActionDueAt?.toISOString() ?? null }, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
 }
@@ -17,11 +18,11 @@ function serialize(row: { id: string; jobId: string; resumeVersionId: string; st
 export class ApplicationRepository {
   constructor(private readonly database: DatabaseClient) {}
 
-  async list(ownerId: string): Promise<Application[]> {
-    const rows = await this.database.select(fields).from(applications).innerJoin(jobs, eq(applications.jobId, jobs.id))
+  async list(ownerId: string): Promise<ApplicationSummary[]> {
+    const rows = await this.database.select({ ...fields, tailoredCv: sql<ApplicationSummary['tailoredCv']>`${applications.tailoredCv} - 'text'` }).from(applications).innerJoin(jobs, eq(applications.jobId, jobs.id))
       .innerJoin(resumeVersions, eq(applications.resumeVersionId, resumeVersions.id)).innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id))
       .where(eq(applications.ownerId, ownerId)).orderBy(desc(applications.updatedAt), desc(applications.id));
-    return rows.map(serialize);
+    return rows.map((row) => ({ ...serialize({ ...row, tailoredCv: null }), tailoredCv: row.tailoredCv }));
   }
 
   private async find(ownerId: string, id: string): Promise<Application | null> {
@@ -53,14 +54,36 @@ export class ApplicationRepository {
     };
   }
 
-  async create(ownerId: string, id: string, input: { jobId: string; resumeVersionId: string }): Promise<Application | null> {
+  async create(ownerId: string, id: string, input: { jobId: string; resumeVersionId: string; tailoredDraftId?: string; tailoredDraftRevision?: string }): Promise<Application | null> {
     const created = await this.database.transaction(async (tx) => {
       const [job] = await tx.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.id, input.jobId), eq(jobs.ownerId, ownerId), isNull(jobs.archivedAt))).for('update');
       if (!job) return false;
       const [version] = await tx.select({ id: resumeVersions.id }).from(resumeVersions).innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id))
         .where(and(eq(resumeVersions.id, input.resumeVersionId), eq(resumes.ownerId, ownerId), isNull(resumes.archivedAt))).for('update');
       if (!version) return false;
-      await tx.insert(applications).values({ id, ownerId, ...input });
+      let tailoredCv: Application['tailoredCv'] = null;
+      if (input.tailoredDraftId !== undefined || input.tailoredDraftRevision !== undefined) {
+        if (!input.tailoredDraftId || !input.tailoredDraftRevision) return false;
+        const [draft] = await tx.select({ id: tailoredDrafts.id, revision: tailoredDrafts.revision, blocks: tailoredDrafts.blocks, reviewedAt: tailoredDrafts.reviewedAt })
+          .from(tailoredDrafts).where(and(eq(tailoredDrafts.id, input.tailoredDraftId), eq(tailoredDrafts.ownerId, ownerId),
+            eq(tailoredDrafts.jobId, input.jobId), eq(tailoredDrafts.resumeVersionId, input.resumeVersionId),
+            eq(tailoredDrafts.revision, input.tailoredDraftRevision))).for('update');
+        if (!draft) return false;
+        const sections = new Set<string>();
+        const parts: string[] = [];
+        for (const block of draft.blocks) {
+          if (block.hidden) continue;
+          const structure = block.structure;
+          if (structure && !sections.has(structure.sectionId)) {
+            sections.add(structure.sectionId);
+            if (structure.sectionKind !== 'header' && structure.heading) parts.push(`## ${structure.heading}`);
+          }
+          parts.push(block.text);
+        }
+        if (parts.length === 0) return false;
+        tailoredCv = { draftId: draft.id, revision: draft.revision, text: parts.join('\n\n'), reviewedAt: draft.reviewedAt?.toISOString() ?? null };
+      }
+      await tx.insert(applications).values({ id, ownerId, jobId: input.jobId, resumeVersionId: input.resumeVersionId, tailoredCv });
       await tx.insert(applicationEvents).values({ id: randomUUID(), applicationId: id, type: 'created', newStatus: 'saved' });
       return true;
     });

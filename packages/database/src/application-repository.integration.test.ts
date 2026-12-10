@@ -27,7 +27,7 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     const input = { jobId: 'job-00000001', resumeVersionId: 'version-000001' };
     expect(await repository.create('owner-a', 'application-bad1', { ...input, jobId: 'job-00000002' })).toBeNull();
     expect(await repository.create('owner-a', 'application-bad2', { ...input, resumeVersionId: 'version-000002' })).toBeNull();
-    expect(await repository.create('owner-a', 'application-0001', input)).toMatchObject({ ...input, status: 'saved', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'Synthetic CV', version: 1 } });
+    expect(await repository.create('owner-a', 'application-0001', input)).toMatchObject({ ...input, tailoredCv: null, status: 'saved', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'Synthetic CV', version: 1 } });
     expect(await repository.list('owner-b')).toEqual([]);
     expect(await repository.get('owner-b', 'application-0001')).toBeNull();
     expect(await repository.update('owner-b', 'application-0001', { status: 'rejected' })).toBeNull();
@@ -110,5 +110,40 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     await reopened.update('owner-a', 'application-0002', { nextAction: null });
     expect((await reopened.get('owner-a', 'application-0002'))?.nextAction).toBeNull();
     expect((await reopened.dashboard('owner-a')).tasks.map((task) => task.applicationId)).toEqual(['application-0001']);
+  });
+  it('captures the selected draft revision and keeps it after edits and deletion', async () => {
+    const repository = new ApplicationRepository(connection.db);
+    await connection.sql`INSERT INTO jobs (id, owner_id, title, company_name) VALUES ('snapshot-job', 'owner-a', 'Snapshot', 'Example'), ('other-job', 'owner-a', 'Other', 'Example')`;
+    await connection.sql`INSERT INTO resume_versions (id, resume_id, version, extraction_status, review_status, revision) VALUES ('snapshot-version', 'resume-000001', 2, 'queued', 'not_ready', 'source-rev'), ('other-version', 'resume-000001', 3, 'queued', 'not_ready', 'other-rev')`;
+    const blocks = [
+      { text: 'Synthetic Person', evidence: null, structure: { sectionId: 'header', heading: 'Header', sectionKind: 'header', blockKind: 'paragraph' } },
+      { text: 'Hidden', evidence: null, hidden: true, structure: { sectionId: 'work', heading: 'Experience', sectionKind: 'section', blockKind: 'paragraph' } },
+      { text: 'Built a service', evidence: null, structure: { sectionId: 'work', heading: 'Experience', sectionKind: 'section', blockKind: 'paragraph' } },
+      { text: 'Led a project', evidence: null, structure: { sectionId: 'work', heading: 'Experience', sectionKind: 'section', blockKind: 'paragraph' } },
+    ];
+    await connection.sql`INSERT INTO tailored_drafts (id, owner_id, job_id, resume_id, resume_version_id, source_revision, source_text, model, revision, blocks) VALUES
+      ('snapshot-draft', 'owner-a', 'snapshot-job', 'resume-000001', 'snapshot-version', 'source-rev', 'Source', 'model', 'draft-rev', ${JSON.stringify(blocks)}::jsonb),
+      ('foreign-draft', 'owner-b', 'snapshot-job', 'resume-000001', 'snapshot-version', 'source-rev', 'Private', 'model', 'draft-rev', ${JSON.stringify(blocks)}::jsonb)`;
+    const input = { jobId: 'snapshot-job', resumeVersionId: 'snapshot-version', tailoredDraftId: 'snapshot-draft', tailoredDraftRevision: 'draft-rev' };
+    for (const invalid of [
+      { ...input, tailoredDraftId: 'missing' },
+      { ...input, tailoredDraftId: 'foreign-draft' },
+      { ...input, jobId: 'other-job' },
+      { ...input, resumeVersionId: 'other-version' },
+      { ...input, tailoredDraftRevision: 'stale' },
+      { ...input, tailoredDraftRevision: undefined },
+      { ...input, tailoredDraftId: undefined },
+    ]) expect(await repository.create('owner-a', randomUUID(), invalid)).toBeNull();
+    const snapshot = { draftId: 'snapshot-draft', revision: 'draft-rev', text: 'Synthetic Person\n\n## Experience\n\nBuilt a service\n\nLed a project', reviewedAt: null };
+    expect(await repository.create('owner-a', 'application-snapshot', input)).toMatchObject({ tailoredCv: snapshot });
+    expect(await repository.get('owner-b', 'application-snapshot')).toBeNull();
+    await connection.sql`UPDATE tailored_drafts SET revision = 'new-rev', blocks = '[{"text":"Changed","evidence":null}]'::jsonb, reviewed_at = now() WHERE id = 'snapshot-draft'`;
+    expect(await repository.create('owner-a', randomUUID(), input)).toBeNull();
+    expect(await repository.create('owner-a', 'application-reviewed', { ...input, tailoredDraftRevision: 'new-rev' })).toMatchObject({ tailoredCv: { draftId: 'snapshot-draft', revision: 'new-rev', text: 'Changed', reviewedAt: expect.any(String) } });
+    await connection.sql`UPDATE tailored_drafts SET revision = 'hidden-rev', blocks = '[{"text":"Hidden","evidence":null,"hidden":true}]'::jsonb WHERE id = 'snapshot-draft'`;
+    expect(await repository.create('owner-a', randomUUID(), { ...input, tailoredDraftRevision: 'hidden-rev' })).toBeNull();
+    await connection.sql`DELETE FROM tailored_drafts WHERE id = 'snapshot-draft'`;
+    expect(await repository.get('owner-a', 'application-snapshot')).toMatchObject({ tailoredCv: snapshot });
+    expect((await repository.list('owner-a')).find(item => item.id === 'application-snapshot')?.tailoredCv).toEqual({ draftId: snapshot.draftId, revision: snapshot.revision, reviewedAt: null });
   });
 });

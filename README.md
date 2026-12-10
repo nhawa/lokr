@@ -49,6 +49,8 @@ flowchart LR
 
 To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed CV version and consent to send its text and the job description directly to the selected provider from your browser. Review the evidence and correct or confirm every claim before downloading a PDF. Saving or exporting a draft never changes your original CV.
 
+When creating an application, choose a source CV version or a saved tailored draft for the selected job. Lokr records a snapshot of the selected draft, so later edits or deletion do not change the application. Unreviewed drafts are identified; review is still required before PDF export. Interview preparation currently uses the source CV version.
+
 ## AI Integrations
 
 Resume matching, tailoring, and interview preparation call the selected BYOK provider directly from the browser using validated task-specific contracts. A separate provider-agnostic AI Gateway and CLI task runner remain planned.

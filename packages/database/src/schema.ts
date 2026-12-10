@@ -129,6 +129,7 @@ export const applications = pgTable('applications', {
   ownerId: text('owner_id').notNull(),
   jobId: text('job_id').notNull().references(() => jobs.id),
   resumeVersionId: text('resume_version_id').notNull().references(() => resumeVersions.id),
+  tailoredCv: jsonb('tailored_cv').$type<{ draftId: string; revision: string; text: string; reviewedAt: string | null }>(),
   status: text('status').notNull().default('saved'),
   nextActionText: text('next_action_text'),
   nextActionDueAt: timestamp('next_action_due_at', { withTimezone: true }),
@@ -156,7 +157,18 @@ export const interviewSessions = pgTable('interview_sessions', {
 
 export type InterviewResult = { questions: { question: string; rationale: string; talkingPoints: string[]; answerStructure: string; jobEvidence: string; cvEvidence: string }[] };
 
-export type TailoredBlock = { text: string; evidence: string | null };
+export type TailoredBlock = {
+  text: string;
+  evidence: string | null;
+  hidden?: boolean;
+  structure?: {
+    sectionId: string;
+    heading: string | null;
+    sectionKind: 'header' | 'section' | 'experience';
+    blockKind: 'paragraph' | 'bullet_list' | 'experience';
+    itemEvidence?: (string | null)[];
+  };
+};
 
 export const tailoredDrafts = pgTable('tailored_drafts', {
   id: text('id').primaryKey(),

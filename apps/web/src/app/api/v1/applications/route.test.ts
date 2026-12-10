@@ -29,8 +29,25 @@ describe('applications API', () => {
     expect(repository.create).toHaveBeenCalledWith('owner-1', expect.any(String), input);
     expect((await POST(request('POST', input))).status).toBe(404);
   });
+  it('creates an application with a saved tailored CV snapshot and hides unavailable drafts', async () => {
+    const selection = { ...input, tailoredDraftId: 'draft-12345678', tailoredDraftRevision: 'revision-12345678' };
+    const tailoredCv = { draftId: selection.tailoredDraftId, revision: selection.tailoredDraftRevision, text: 'Tailored CV text' };
+    repository.create.mockResolvedValueOnce({ ...application, tailoredCv }).mockResolvedValueOnce(null);
+    const response = await POST(request('POST', selection));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ ...application, tailoredCv });
+    expect(repository.create).toHaveBeenCalledWith('owner-1', expect.any(String), selection);
+    expect((await POST(request('POST', selection))).status).toBe(404);
+  });
   it('validates requests and requires authentication and same origin', async () => {
-    for (const body of [{ ...input, ownerId: 'other' }, { ...input, jobId: 'x' }, {}]) expect((await POST(request('POST', body))).status).toBe(400);
+    for (const body of [
+      { ...input, ownerId: 'other' }, { ...input, jobId: 'x' }, {},
+      { ...input, tailoredDraftId: 'x', tailoredDraftRevision: 'revision-12345678' },
+      { ...input, tailoredDraftId: 'draft-12345678', tailoredDraftRevision: 'x' },
+      { ...input, tailoredDraftId: 'draft-12345678' },
+      { ...input, tailoredDraftRevision: 'revision-12345678' },
+      { ...input, tailoredDraftId: null, tailoredDraftRevision: 'revision-12345678' },
+    ]) expect((await POST(request('POST', body))).status).toBe(400);
     for (const body of [{}, { status: 'unknown' }, { note: '  ' }, { note: 'bad\0note' }, { note: 'x'.repeat(10001) }, { status: 'saved', ownerId: 'other' }, { nextAction: {} }, { nextAction: { text: ' ', dueAt: null } }, { nextAction: { text: 'x'.repeat(1001), dueAt: null } }, { nextAction: { text: 'bad\0text', dueAt: null } }, { nextAction: { text: 'Call', dueAt: 'not-a-date' } }, { nextAction: { text: 'Call', dueAt: '2026-01-01T12:00:00' } }, { nextAction: { text: 'Call', dueAt: null, ownerId: 'other' } }]) expect((await PATCH(request('PATCH', body), context)).status).toBe(400);
     expect((await PATCH(request('PATCH', { nextAction: { text: 'Call', dueAt: '2026-02-30T12:00:00Z' } }), context)).status).toBe(400);
     expect((await GET(request('GET', undefined, { cookie: '' }))).status).toBe(401);
