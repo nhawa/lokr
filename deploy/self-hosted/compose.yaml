@@ -60,6 +60,11 @@ services:
       context: ../..
       dockerfile: apps/web/Dockerfile
       target: web
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:3000}
       DATABASE_HOST: db

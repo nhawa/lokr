@@ -1,0 +1,14 @@
+services:
+  app:
+    environment:
+      NODE_ENV: development
+    command: ["pnpm", "--filter", "@lokr/web", "exec", "next", "dev", "--webpack", "--hostname", "0.0.0.0"]
+    volumes:
+      - ../../apps/web/src:/app/apps/web/src
+      - ../../apps/web/public:/app/apps/web/public:ro
+      - ../../apps/web/next.config.ts:/app/apps/web/next.config.ts:ro
+      - ../../packages/core/src:/app/packages/core/src
+      - ../../packages/database/src:/app/packages/database/src
+      - ../../packages/documents/src:/app/packages/documents/src
+    tmpfs:
+      - /app/apps/web/.next:uid=20002,gid=1001,mode=0775,size=1g

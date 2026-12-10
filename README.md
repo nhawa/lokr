@@ -47,7 +47,7 @@ flowchart LR
     F --> G[Monitor progress]
 ```
 
-To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed CV version and consent to send its text and the job description directly to the selected provider from your browser. Review the evidence and correct or confirm every claim before downloading a PDF. Saving or exporting a draft never changes your original CV.
+To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed CV version and consent to send its text and the job description directly to the selected provider from your browser. You can select requirements from a match and edit them to describe your own experience; explicitly confirm that every selected point is true before generating. These are user-asserted facts, not source CV quotes. Claims without CV evidence remain unverified and require review before export. The provider identifies sections and experience entries; Lokr checks the structure, source quotes and experience dates before creating a draft. A response that fails validation must be generated again. Hide a draft block to omit it from preview and PDF while retaining it for later; showing it again requires saving and reviewing the updated draft. To regenerate a block, choose a direction, consent to send the disclosed data to your AI provider, then review and apply or discard the suggestion. AI suggestions can be inaccurate and do not replace the original CV. Edit a skills list together and inspect the supporting quotes for its items. Review every claim before downloading a PDF. Saving or exporting a draft never changes your original CV. Existing saved drafts remain available.
 
 When creating an application, choose a source CV version or a saved tailored draft for the selected job. Lokr records a snapshot of the selected draft, so later edits or deletion do not change the application. Unreviewed drafts are identified; review is still required before PDF export. Interview preparation currently uses the source CV version.
 
@@ -67,6 +67,8 @@ Resume matching, tailoring, and interview preparation call the selected BYOK pro
 The separate **AI Runner** does not yet execute AI tasks. An independent, localhost-only Codex checklist in Settings invokes a fixed read-only prompt from the web process when explicitly configured; it is not connected to CV matching, tailoring, or interview preparation. Non-AI and API-based features do not require it.
 
 In Settings → **AI provider (BYOK)**, choose OpenRouter, 9Router, or Custom OpenAI-compatible. For 9Router, enter its base URL ending in `/v1` and a model such as `cx/gpt-6-luna`. 9Router uses JSON-object mode; Lokr validates the response locally. Other custom providers must support JSON-schema responses. The endpoint, model, and key remain in the current browser; requests go directly to that endpoint and require browser CORS. Choose only a provider you trust: it receives the key and task data. HTTPS is required except for local loopback addresses. Select OpenAI and activate its saved connection to switch back.
+
+CV Match failures are recorded in the app's server log with a task ID, failure code, and, when available, a diagnostic category. The log contains no CV text, job description, API key, or provider response. In Compose, inspect it with `docker compose --env-file .env -f deploy/self-hosted/compose.yaml logs --timestamps app`. Docker rotates the app's log files at 10 MB, retaining up to three files; logs are removed when the container is removed or recreated. Older failures cannot gain diagnostics retroactively.
 
 See [AI Integration Specification](docs/specs/AI_INTEGRATION.md), [AI Connectivity ADR](docs/adr/002-ai-connectivity.md), and [Security Model](docs/SECURITY.md).
 
@@ -166,6 +168,20 @@ Requirements: Docker Compose, Node.js 22+, and pnpm.
    ```
 
 4. Open the configured `APP_BASE_URL` and create the owner password during first setup. Keep the service accessible only to the trusted owner until setup is complete. The worker processes queued resume extractions separately and restarts unless stopped.
+
+### Public development mode
+
+To serve live web-source changes at the configured public HTTPS origin without rebuilding on every edit, start the app with the development override:
+
+```bash
+docker compose --env-file .env \
+  -f deploy/self-hosted/compose.yaml \
+  -f deploy/self-hosted/compose.dev.yaml up -d --no-deps app
+```
+
+The override bind-mounts web and shared-package sources; Next.js hot reloads changes. It retains the existing database, CV volume, owner authentication, and loopback-only app port. No migration or database backup is needed for code-only edits. Schema changes still require a database backup and migration before using the changed code.
+
+The public URL remains internet-accessible and runs a development server, which can expose source and detailed errors. Keep owner authentication enabled and use synthetic/private-safe data only; do not use this mode for real users. To return to the production server, run the standard Compose deployment without the development override.
 
 For development, run the worker and parser through Compose with the same private volume as the app:
 
