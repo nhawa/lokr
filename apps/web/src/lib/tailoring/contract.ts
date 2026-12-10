@@ -14,9 +14,21 @@ const withinDocumentLimit = (blocks: { text: string }[]) => (
 );
 const documentLimitMessage = 'The combined draft is too long.';
 
-export const tailoredBlocksSchema = z.array(z.object({ text: blockTextSchema, evidence: boundedText(2000).nullable() }).strict())
+const structureSchema = z.object({
+  sectionId: boundedText(200).refine(value => !/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/u.test(value), 'Expected a single-line section ID.'),
+  heading: boundedText(500).refine(value => !/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/u.test(value), 'Expected a single-line heading.').nullable(),
+  sectionKind: z.enum(['header', 'section', 'experience']),
+  blockKind: z.enum(['paragraph', 'bullet_list', 'experience']),
+}).strict();
+
+export const tailoredBlocksSchema = z.array(z.object({
+  text: blockTextSchema,
+  evidence: boundedText(2000).nullable(),
+  hidden: z.boolean().optional(),
+  structure: structureSchema.extend({ itemEvidence: z.array(boundedText(2000).nullable()).max(50).optional() }).optional(),
+}).strict())
   .min(1).max(50).refine(withinDocumentLimit, documentLimitMessage);
-export const tailoredDraftEditBlocksSchema = z.array(z.object({ text: blockTextSchema }).strict())
+export const tailoredDraftEditBlocksSchema = z.array(z.object({ text: blockTextSchema, hidden: z.boolean().optional(), clearEvidence: z.boolean().optional(), structure: structureSchema.optional() }).strict())
   .min(1).max(50).refine(withinDocumentLimit, documentLimitMessage);
 
 export const createTailoredDraftSchema = z.object({

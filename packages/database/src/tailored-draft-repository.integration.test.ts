@@ -113,7 +113,7 @@ describe.skipIf(!isTestDatabase)('Tailored CVs with PostgreSQL', () => {
     const saved = await drafts.update('owner-a', draft.id, draft.revision, edits);
     if (!saved || typeof saved === 'string') throw new Error('Edit did not save');
     expect(saved.revision).not.toBe(draft.revision);
-    expect(saved).toMatchObject({ reviewedAt: null, blocks: [blocks[0], { ...edits[1], evidence: null }, { ...edits[2], evidence: null }] });
+    expect(saved).toMatchObject({ reviewedAt: null, blocks: [blocks[0], blocks[2], { ...edits[2], evidence: null }] });
     expect(await drafts.update('owner-a', draft.id, draft.revision, [{ text: 'Stale edit' }])).toBe('conflict');
     expect(await drafts.review('owner-a', draft.id, draft.revision)).toBe('conflict');
     expect(await drafts.exportContent('owner-a', draft.id, draft.revision)).toBe('conflict');
@@ -121,6 +121,199 @@ describe.skipIf(!isTestDatabase)('Tailored CVs with PostgreSQL', () => {
     await drafts.review('owner-a', draft.id, saved.revision);
     expect(await drafts.exportContent('owner-a', draft.id, draft.revision)).toBe('conflict');
     expect(await drafts.exportContent('owner-a', draft.id, saved.revision)).toEqual({ text: edits.map(block => block.text).join('\n\n') });
+  });
+
+  it('preserves structured metadata and validated evidence only for unchanged edits and exports headings once', async () => {
+    const structure = { sectionId: 'experience', heading: 'Experience', sectionKind: 'experience', blockKind: 'experience' } as const;
+    const header = { sectionId: 'header', heading: 'Ignored', sectionKind: 'header', blockKind: 'paragraph' } as const;
+    const structuredBlocks = [
+      { text: 'Synthetic Name', evidence: null, structure: header },
+      { text: 'Engineer\n- Built services', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services', null] } },
+      { text: 'Second role\n- Safe deployments', evidence: 'safe deployments', structure },
+      { text: 'Legacy paragraph', evidence: null },
+    ];
+    expect(await drafts.create('owner-a', 'draft-invalid-item', { ...input, blocks: [
+      { ...structuredBlocks[1], structure: { ...structure, itemEvidence: ['Invented certification'] } },
+    ] })).toBe('invalid_evidence');
+    const draft = await saveDraft('draft-structured', { blocks: structuredBlocks });
+    expect(await otherDrafts.get('owner-a', draft.id)).toMatchObject({ blocks: structuredBlocks });
+    await drafts.review('owner-a', draft.id, draft.revision);
+    expect(await drafts.exportContent('owner-a', draft.id, draft.revision)).toEqual({
+      text: 'Synthetic Name\n\n## Experience\n\nEngineer\n- Built services\n\nSecond role\n- Safe deployments\n\nLegacy paragraph',
+    });
+    const edits = [
+      { text: structuredBlocks[0].text, structure: header },
+      { text: structuredBlocks[1].text, structure },
+      { text: structuredBlocks[2].text, structure: { ...structure, heading: 'Employment' } },
+      { text: structuredBlocks[3].text },
+    ];
+    const saved = await drafts.update('owner-a', draft.id, draft.revision, edits);
+    if (!saved || typeof saved === 'string') throw new Error('Structured edit did not save');
+    expect(saved.reviewedAt).toBeNull();
+    expect(saved.blocks).toEqual([structuredBlocks[0], structuredBlocks[1], { ...edits[2], evidence: null }, structuredBlocks[3]]);
+    const changed = await drafts.update('owner-a', draft.id, saved.revision, [
+      edits[0], { ...edits[1], text: 'Changed engineer' }, edits[2], edits[3],
+    ]);
+    if (!changed || typeof changed === 'string') throw new Error('Changed edit did not save');
+    expect(changed.blocks[1]).toEqual({ text: 'Changed engineer', structure, evidence: null });
+  });
+
+  it('persists reversible visibility, retains evidence, and exports only visible reviewed blocks', async () => {
+    const structure = { sectionId: 'experience', heading: 'Experience', sectionKind: 'experience', blockKind: 'experience' } as const;
+    const original = [
+      { text: 'Engineer\n- Built services', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services'] } },
+      { text: 'Safe deployments', evidence: 'safe deployments', structure },
+    ];
+    const draft = await saveDraft('draft-visibility', { blocks: original });
+    await drafts.review('owner-a', draft.id, draft.revision);
+    const hidden = await drafts.update('owner-a', draft.id, draft.revision, [
+      { text: original[0].text, structure, hidden: true }, { text: original[1].text, structure },
+    ]);
+    if (!hidden || typeof hidden === 'string') throw new Error('Visibility edit did not save');
+    expect(hidden.reviewedAt).toBeNull();
+    expect(hidden.blocks).toEqual([{ ...original[0], hidden: true }, original[1]]);
+    expect(await otherDrafts.get('owner-a', draft.id)).toEqual(hidden);
+    expect(await drafts.exportContent('owner-a', draft.id, hidden.revision)).toBe('conflict');
+    await drafts.review('owner-a', draft.id, hidden.revision);
+    expect(await drafts.exportContent('owner-a', draft.id, hidden.revision)).toEqual({ text: '## Experience\n\nSafe deployments' });
+    const shown = await otherDrafts.update('owner-a', draft.id, hidden.revision, [
+      { text: original[0].text, structure, hidden: false }, { text: original[1].text, structure },
+    ]);
+    if (!shown || typeof shown === 'string') throw new Error('Visibility restore did not save');
+    expect(shown.reviewedAt).toBeNull();
+    expect(shown.blocks).toEqual([{ ...original[0], hidden: false }, original[1]]);
+    expect(await drafts.get('owner-a', draft.id)).toEqual(shown);
+    await drafts.review('owner-a', draft.id, shown.revision);
+    expect(await drafts.exportContent('owner-a', draft.id, shown.revision)).toEqual({
+      text: '## Experience\n\nEngineer\n- Built services\n\nSafe deployments',
+    });
+  });
+
+  it('rejects review and export when every block is hidden, including newly created drafts', async () => {
+    const original = blocks.map(block => ({ ...block, hidden: true }));
+    const draft = await saveDraft('draft-all-hidden', { blocks: original });
+    expect(await drafts.get('owner-a', draft.id)).toMatchObject({ blocks: original });
+    expect(await drafts.review('owner-a', draft.id, draft.revision)).toBe('conflict');
+    expect(await drafts.exportContent('owner-a', draft.id, draft.revision)).toBe('conflict');
+    const shown = await drafts.update('owner-a', draft.id, draft.revision, original.map((block, index) => ({
+      text: block.text, hidden: index !== 0,
+    })));
+    if (!shown || typeof shown === 'string') throw new Error('Visibility restore did not save');
+    expect(await drafts.review('owner-a', draft.id, shown.revision)).toMatchObject({ reviewedAt: expect.any(String) });
+    const hidden = await drafts.update('owner-a', draft.id, shown.revision, original.map(block => ({ text: block.text, hidden: true })));
+    if (!hidden || typeof hidden === 'string') throw new Error('Visibility edit did not save');
+    expect(await drafts.review('owner-a', draft.id, hidden.revision)).toBe('conflict');
+    expect(await drafts.exportContent('owner-a', draft.id, hidden.revision)).toBe('conflict');
+  });
+
+  it('rejects a stale visibility edit after a concurrent update', async () => {
+    const draft = await saveDraft('draft-visibility-race');
+    const [first, second] = await Promise.all([
+      drafts.update('owner-a', draft.id, draft.revision, blocks.map(block => ({ text: block.text, hidden: true }))),
+      otherDrafts.update('owner-a', draft.id, draft.revision, blocks.map(block => ({ text: block.text, hidden: false }))),
+    ]);
+    expect([first, second].filter(result => result === 'conflict')).toEqual(['conflict']);
+    expect(await drafts.get('owner-a', draft.id)).toEqual(first === 'conflict' ? second : first);
+  });
+
+  it('clears all evidence when a rewritten block matches another saved block', async () => {
+    const structure = { sectionId: 'experience', heading: 'Experience', sectionKind: 'experience', blockKind: 'experience' } as const;
+    const original = [
+      { text: 'Built services', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services'] } },
+      { text: 'Safe deployments', evidence: 'safe deployments', structure: { ...structure, itemEvidence: ['safe deployments'] } },
+    ];
+    const draft = await saveDraft('draft-rewrite-collision', { blocks: original });
+    const saved = await drafts.update('owner-a', draft.id, draft.revision, [
+      { text: original[1].text, structure, clearEvidence: true },
+    ]);
+    if (!saved || typeof saved === 'string') throw new Error('Rewrite did not save');
+    expect(saved.blocks).toEqual([{ text: original[1].text, evidence: null, structure }]);
+    expect(await otherDrafts.get('owner-a', draft.id)).toMatchObject({ blocks: saved.blocks });
+  });
+
+  it('preserves unique evidence across insertions, deletions and reorders without moving ambiguous duplicates', async () => {
+    const structure = { sectionId: 'skills', heading: 'Skills', sectionKind: 'section', blockKind: 'bullet_list' } as const;
+    const otherStructure = { ...structure, sectionId: 'other' };
+    const original = [
+      { text: 'First', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services'] } },
+      { text: 'Duplicate', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services'] } },
+      { text: 'Duplicate', evidence: 'safe deployments', structure: { ...structure, itemEvidence: ['safe deployments'] } },
+      { text: 'Last', evidence: 'safe deployments', structure: { ...structure, itemEvidence: ['safe deployments'] } },
+      { text: 'First', evidence: 'ran safe deployments', structure: otherStructure },
+      { text: 'Legacy', evidence: 'Built services' },
+    ];
+    const draft = await saveDraft('draft-evidence-moves', { blocks: original });
+    await drafts.review('owner-a', draft.id, draft.revision);
+    const edits = [
+      { text: 'Inserted', structure },
+      { text: 'Duplicate', structure },
+      { text: 'Last', structure },
+      { text: 'First', structure: otherStructure },
+      { text: 'First', structure },
+      { text: 'Legacy' },
+      { text: 'Duplicate', structure },
+    ];
+    const saved = await drafts.update('owner-a', draft.id, draft.revision, edits);
+    if (!saved || typeof saved === 'string') throw new Error('Edit did not save');
+    expect(saved.reviewedAt).toBeNull();
+    expect(saved.blocks).toEqual([
+      { ...edits[0], evidence: null },
+      { ...edits[1], evidence: null },
+      original[3],
+      original[4],
+      original[0],
+      original[5],
+      { ...edits[6], evidence: null },
+    ]);
+
+    const nextEdits = [
+      { text: 'Last', structure },
+      { text: 'First edited', structure },
+      { text: 'Legacy' },
+      { text: 'Duplicate', structure },
+    ];
+    const next = await drafts.update('owner-a', draft.id, saved.revision, nextEdits);
+    if (!next || typeof next === 'string') throw new Error('Second edit did not save');
+    expect(next.blocks).toEqual([
+      original[3],
+      { ...nextEdits[1], evidence: null },
+      original[5],
+      { ...nextEdits[3], evidence: null },
+    ]);
+  });
+
+  it('retains duplicate evidence only when every block stays in the same position', async () => {
+    const structure = { sectionId: 'skills', heading: 'Skills', sectionKind: 'section', blockKind: 'bullet_list' } as const;
+    const duplicates = [
+      { text: 'Duplicate', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services'] } },
+      { text: 'Duplicate', evidence: 'safe deployments', structure: { ...structure, itemEvidence: ['safe deployments'] } },
+    ];
+    const draft = await saveDraft('draft-duplicate-deletion', { blocks: duplicates });
+    const unchanged = await drafts.update('owner-a', draft.id, draft.revision, duplicates.map(({ text }) => ({ text, structure })));
+    if (!unchanged || typeof unchanged === 'string') throw new Error('Unchanged edit did not save');
+    expect(unchanged.blocks).toEqual(duplicates);
+    const deleted = await drafts.update('owner-a', draft.id, unchanged.revision, [{ text: 'Duplicate', structure }]);
+    if (!deleted || typeof deleted === 'string') throw new Error('Deletion did not save');
+    expect(deleted.blocks).toEqual([{ text: 'Duplicate', structure, evidence: null }]);
+  });
+
+  it('retains duplicate evidence when only another section changes', async () => {
+    const structure = { sectionId: 'skills', heading: 'Skills', sectionKind: 'section', blockKind: 'bullet_list' } as const;
+    const other = { ...structure, sectionId: 'education', heading: 'Education' };
+    const original = [
+      { text: 'Old education', evidence: 'Built services', structure: other },
+      { text: 'Duplicate', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services'] } },
+      { text: 'Duplicate', evidence: 'safe deployments', structure: { ...structure, itemEvidence: ['safe deployments'] } },
+    ];
+    const draft = await saveDraft('draft-duplicate-other-section', { blocks: original });
+    const saved = await drafts.update('owner-a', draft.id, draft.revision, [
+      { text: 'New education', structure: other },
+      { text: 'Additional education', structure: other },
+      { text: 'Duplicate', structure },
+      { text: 'Duplicate', structure },
+    ]);
+    if (!saved || typeof saved === 'string') throw new Error('Edit did not save');
+    expect(saved.blocks.slice(2)).toEqual(original.slice(1));
   });
 
   it('lets only one concurrent edit win a shared optimistic revision', async () => {

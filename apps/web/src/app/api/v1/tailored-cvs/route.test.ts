@@ -86,6 +86,39 @@ describe('Tailored CV API', () => {
     expect(repo.create).toHaveBeenCalledWith('owner_12345678', expect.any(String), { ...stored, model });
   });
 
+  it('accepts structured create and edit blocks but rejects client-supplied edit evidence', async () => {
+    const structure = { sectionId: 'experience-1', heading: 'Experience', sectionKind: 'experience', blockKind: 'experience' } as const;
+    const structured = { text: 'Built services', evidence: 'Built services', structure: { ...structure, itemEvidence: ['Built services', null] } };
+    repo.create.mockResolvedValueOnce({ ...draft, blocks: [structured] });
+    const created = await createDraft(request('POST', { ...input, blocks: [structured] }));
+    expect(created.status).toBe(201);
+    expect(repo.create).toHaveBeenCalledWith('owner_12345678', expect.any(String), { ...stored, blocks: [structured] });
+    repo.update.mockResolvedValueOnce({ ...draft, blocks: [structured] });
+    const edits = [{ text: structured.text, structure }];
+    expect((await patchDraft(request('PATCH', { ...edit, blocks: edits }), context)).status).toBe(200);
+    expect(repo.update).toHaveBeenCalledWith('owner_12345678', draft.id, draft.revision, edits);
+    expect((await patchDraft(request('PATCH', { ...edit, blocks: [{ text: structured.text, structure: structured.structure }] }), context)).status).toBe(400);
+    expect((await patchDraft(request('PATCH', { ...edit, blocks: [structured] }), context)).status).toBe(400);
+    expect((await createDraft(request('POST', { ...input, blocks: [{ ...structured, structure: { ...structure, sectionKind: 'other' } }] }))).status).toBe(400);
+    expect((await createDraft(request('POST', { ...input, blocks: [{ ...structured, structure: { ...structure, heading: 'Experience\nInjected' } }] }))).status).toBe(400);
+    expect((await patchDraft(request('PATCH', { ...edit, blocks: [{ text: structured.text, structure: { ...structure, sectionId: 'id\ninjected' } }] }), context)).status).toBe(400);
+  });
+
+  it('passes boolean visibility through create and edit and rejects invalid visibility', async () => {
+    const hidden = { ...blocks[0], hidden: true };
+    repo.create.mockResolvedValueOnce({ ...draft, blocks: [hidden] });
+    expect((await createDraft(request('POST', { ...input, blocks: [hidden] }))).status).toBe(201);
+    expect(repo.create).toHaveBeenCalledWith('owner_12345678', expect.any(String), { ...stored, blocks: [hidden] });
+    const edits = [{ text: hidden.text, hidden: false, clearEvidence: true }];
+    repo.update.mockResolvedValueOnce({ ...draft, blocks: [{ ...hidden, hidden: false }] });
+    expect((await patchDraft(request('PATCH', { ...edit, blocks: edits }), context)).status).toBe(200);
+    expect(repo.update).toHaveBeenCalledWith('owner_12345678', draft.id, draft.revision, edits);
+    expect((await createDraft(request('POST', { ...input, blocks: [{ ...hidden, hidden: 'true' }] }))).status).toBe(400);
+    expect((await patchDraft(request('PATCH', { ...edit, blocks: [{ text: hidden.text, hidden: null }] }), context)).status).toBe(400);
+    expect((await patchDraft(request('PATCH', { ...edit, blocks: [{ text: hidden.text, clearEvidence: 'true' }] }), context)).status).toBe(400);
+    expect((await createDraft(request('POST', { ...input, blocks: [{ ...hidden, clearEvidence: true }] }))).status).toBe(400);
+  });
+
   it('rejects extra input, invalid text, excessive draft size, and missing confirmations', async () => {
     const oversized = Array.from({ length: 25 }, () => ({ text: 'x'.repeat(4000), evidence: null }));
     for (const invalid of [
