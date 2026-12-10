@@ -11,7 +11,7 @@ Owner can install Lokr, add CV, save job, check fit, review tailored CV draft, l
 ## User journey
 1. Install via documented Docker Compose and create/configure local owner login.
 2. Upload PDF/DOCX resume; parse text; owner reviews corrected source content.
-3. Add a job manually: title, company, description and optional URL.
+3. Add a job manually or import available details from a job URL; review the title, company and description before saving.
 4. Configure an AI connection (BYOK API or supported CLI runner), test it.
 5. Request CV-vs-job analysis: evidence-linked strengths, gaps, and a non-ATS heuristic score/rubric, plus failures explained.
 6. Create tailored resume draft, edit it, compare with original, export PDF (DOCX optional later; see ADR-004).
@@ -21,7 +21,7 @@ Owner can install Lokr, add CV, save job, check fit, review tailored CV draft, l
 
 ## Functional requirements
 - **F01 CV:** upload PDF/DOCX (configurable size limit), store original, extract normalized text, support versioning, preview and owner correction. Archive a CV to hide all its versions from active use while retaining files and historical references; archiving is not permanent deletion. Reject invalid formats, safe file names, and avoid executing embedded document content.
-- **F02 Jobs:** create/read/update/archive jobs; preserve full job description and original URL; manual entry only.
+- **F02 Jobs:** create/read/update/archive jobs; preserve full job description and original URL. A user can explicitly fetch available details from a public job URL and edit them before saving; pages without usable structured job data may require manual entry.
 - **F03 Applications:** link to job, selected CV version, status (`saved`, `applied`, `screening`, `interview`, `offer`, `rejected`, `withdrawn`), timestamps, note history.
 - **F04 AI Settings:** choose active AI connection, test connectivity, model and optional limits; handle unavailable CLI and invalid API key clearly.
 - **F05 Fit analysis:** evidence for each criterion and missing information; distinguish unsupported claims from detected skills; return versioned structured data and deterministic rubric.
@@ -39,7 +39,7 @@ Owner can install Lokr, add CV, save job, check fit, review tailored CV draft, l
 - Testing: unit/domain, integration DB, API contract, and minimal E2E happy path.
 
 ## Out of scope
-Cloud hosting, SaaS billing, multi-user UI, team management, auto-apply, browser extension, scraping, mass job discovery, email sync, auto outreach, comprehensive CV template marketplace, camera/microphone interview recording, managed AI credits.
+Cloud hosting, SaaS billing, multi-user UI, team management, auto-apply, browser extension, mass job discovery, email sync, auto outreach, comprehensive CV template marketplace, camera/microphone interview recording, managed AI credits.
 
 ## Open decisions
 - Framework/backend/ORM/database: ADR-000.

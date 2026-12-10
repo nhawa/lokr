@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Plus, Search } from 'lucide-react';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { JobMatch } from './job-match';
 import { TailoredCv } from './tailored-cv';
+import type { TailoringFocus } from '../lib/tailoring/client';
 
 type Job = { id: string; title: string; company: string; description: string; sourceUrl: string };
 type JobInput = Omit<Job, 'id'>;
@@ -24,9 +25,45 @@ async function request(path = '', init?: RequestInit): Promise<Response> {
 function JobForm({ job, onSave }: { job?: Job; onSave: (input: JobInput) => Promise<void> }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  return <form className="entry-form" onSubmit={async event => {
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState('');
+  const [fields, setFields] = useState({ title: job?.title || '', company: job?.company || '', description: job?.description || '' });
+  const manualEdits = useRef({ title: false, company: false, description: false });
+  const sourceUrlRevision = useRef(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const updateField = (name: 'title' | 'company' | 'description', value: string) => {
+    manualEdits.current[name] = true;
+    setFields(current => ({ ...current, [name]: value }));
+  };
+  const importJob = async () => {
+    if (importing || busy || !formRef.current) return;
+    const url = String(new FormData(formRef.current).get('sourceUrl') || '').trim();
+    try { if (!['http:', 'https:'].includes(new URL(url).protocol)) throw new Error(); }
+    catch { setImportMessage(''); setError('Enter a valid http or https URL to fetch job details.'); return; }
+    const initialSourceUrlRevision = sourceUrlRevision.current;
+    setImporting(true); setError(''); setImportMessage('');
+    try {
+      const response = await request('/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+      const { data } = await response.json() as { data: { title: string; company: string; description: string } };
+      if (sourceUrlRevision.current !== initialSourceUrlRevision) {
+        setImportMessage('The URL changed while fetching. Fetch again to use the new URL.');
+        return;
+      }
+      setFields(current => ({
+        title: manualEdits.current.title ? current.title : data.title,
+        company: manualEdits.current.company ? current.company : data.company,
+        description: manualEdits.current.description ? current.description : data.description,
+      }));
+      setImportMessage([data.title, data.company, data.description].some(value => !value.trim())
+        ? 'Some details could not be fetched. Review and complete the form before saving.'
+        : 'Latest details fetched. Your edits were kept; review the form before saving.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Job details could not be fetched.');
+    } finally { setImporting(false); }
+  };
+  return <form ref={formRef} className="entry-form" onSubmit={async event => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || importing) return;
     const form = new FormData(event.currentTarget);
     const input = { title: String(form.get('title') || '').trim(), company: String(form.get('company') || '').trim(), description: String(form.get('description') || '').trim(), sourceUrl: String(form.get('sourceUrl') || '').trim() };
     if (!input.title || !input.company || !input.description) { setError('Enter a title, company, and job description.'); return; }
@@ -38,13 +75,23 @@ function JobForm({ job, onSave }: { job?: Job; onSave: (input: JobInput) => Prom
     try { await onSave(input); } catch (reason) { setError(reason instanceof Error ? reason.message : 'Job could not be saved.'); }
     finally { setBusy(false); }
   }}>
-    <label className="form-field">Job URL <small>Optional; only http or https URLs are accepted.</small><input name="sourceUrl" type="url" maxLength={2000} defaultValue={job?.sourceUrl} placeholder="https://" /></label>
-    <label className="form-field">Role<input name="title" required maxLength={150} defaultValue={job?.title} /></label>
-    <label className="form-field">Company<input name="company" required maxLength={150} defaultValue={job?.company} /></label>
-    <label className="form-field">Job description<textarea name="description" required maxLength={20000} defaultValue={job?.description} /></label>
+    <label className="form-field">Job URL <small>Optional; only http or https URLs are accepted.</small><input name="sourceUrl" type="url" maxLength={2000} defaultValue={job?.sourceUrl} placeholder="https://" onChange={() => { sourceUrlRevision.current++; }} /></label>
+    {!job && <Button type="button" variant="secondary" disabled={importing || busy} onClick={() => void importJob()}>{importing ? 'Fetching job details…' : 'Fetch job details'}</Button>}
+    {importMessage && <p role="status">{importMessage}</p>}
+    <label className="form-field">Role<input name="title" required maxLength={150} value={fields.title} onChange={event => updateField('title', event.target.value)} /></label>
+    <label className="form-field">Company<input name="company" required maxLength={150} value={fields.company} onChange={event => updateField('company', event.target.value)} /></label>
+    <label className="form-field">Job description<textarea name="description" required maxLength={20000} value={fields.description} onChange={event => updateField('description', event.target.value)} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <Button type="submit" disabled={busy}>{busy ? 'Saving job' : 'Save job'}</Button>
+    <Button type="submit" disabled={busy || importing}>{busy ? 'Saving job' : 'Save job'}</Button>
   </form>;
+}
+
+function JobTools({ job }: { job: Job }) {
+  const [focus, setFocus] = useState<TailoringFocus[]>([]);
+  return <>
+    <JobMatch jobId={job.id} description={job.description} focus={focus} onFocusChange={setFocus} />
+    <TailoredCv jobId={job.id} description={job.description} focus={focus} onFocusChange={setFocus} />
+  </>;
 }
 
 export function JobsWorkspace({ id }: { id?: string }) {
@@ -81,8 +128,7 @@ export function JobsWorkspace({ id }: { id?: string }) {
   const isDetail = Boolean(id && id !== 'new');
   return <>
     <header className="page-heading"><div><h1>{isDetail ? 'Job detail' : 'Jobs'}</h1><p className="finding">{isDetail ? 'Saved job details' : 'Your saved jobs are separate from applications.'}</p></div><div className="heading-actions">{isDetail ? <Button variant="secondary" asChild><a href="#/jobs"><ArrowLeft size={16} />Back to jobs</a></Button> : <Button asChild><a href="#/jobs/new"><Plus size={16} />Add job</a></Button>}</div></header>
-    {loading ? <p role="status">Loading jobs…</p> : error ? <div role="alert"><p>Couldn’t load jobs: {error}</p><Button variant="secondary" onClick={() => void load()}>Retry</Button></div> : isDetail ? job ? <><Card><CardHeader><CardTitle>{job.title} · {job.company}</CardTitle></CardHeader><CardContent><p className="preview-copy">{job.description || 'No description added.'}</p>{job.sourceUrl && <p><a href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open job posting <ArrowRight size={14} /></a></p>}<div className="heading-actions"><Button asChild><a href={`#/applications/new?jobId=${encodeURIComponent(job.id)}`}>Create application</a></Button><Button onClick={() => setEditing(true)}>Edit job</Button><Button variant="secondary" onClick={() => void archive()} disabled={archiving}>{archiving ? 'Archiving job' : 'Archive job'}</Button></div>{archiveError && <p className="form-error" role="alert">{archiveError}</p>}</CardContent></Card><JobMatch key={`${job.id}:${job.description}`} jobId={job.id} description={job.description} /></> : <div className="blank">Job not found. It may have been archived.</div> : <Card id="jobs-list"><CardHeader><CardTitle>Saved jobs</CardTitle></CardHeader><CardContent><div className="list-toolbar"><label className="search-input"><Search size={15} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search saved jobs" aria-label="Search saved jobs" /></label><span className="meta">{filtered.length} saved</span></div>{filtered.length ? <div className="item-list">{filtered.map(item => <a className="list-item" key={item.id} href={`#/jobs/${encodeURIComponent(item.id)}`}><span className="list-item-identity"><span className="list-item-copy"><b>{item.title}</b><small>{item.company}</small></span></span><span className="list-item-trailing"><ArrowRight size={16} /></span></a>)}</div> : <div className="blank">{search ? 'No saved jobs match this search.' : 'No saved jobs yet. Add a job to get started.'}</div>}</CardContent></Card>}
-    {!loading && !error && isDetail && job && <TailoredCv jobId={job.id} description={job.description} />}
+    {loading ? <p role="status">Loading jobs…</p> : error ? <div role="alert"><p>Couldn’t load jobs: {error}</p><Button variant="secondary" onClick={() => void load()}>Retry</Button></div> : isDetail ? job ? <div className="grid min-w-0 gap-5">
       <Card className="min-w-0 overflow-hidden">
         <CardHeader className="block border-b border-neutral-100 px-6 py-6 sm:px-8">
           <p className="mb-2 text-xs font-medium uppercase tracking-wider text-neutral-500">Saved opportunity</p>
@@ -102,6 +148,8 @@ export function JobsWorkspace({ id }: { id?: string }) {
           {archiveError && <p className="form-error" role="alert">{archiveError}</p>}
         </CardContent>
       </Card>
+      <JobTools key={JSON.stringify([job.id, job.description])} job={job} />
+    </div> : <div className="blank">Job not found. It may have been archived.</div> : <Card id="jobs-list"><CardHeader><CardTitle>Saved jobs</CardTitle></CardHeader><CardContent><div className="list-toolbar"><label className="search-input"><Search size={15} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search saved jobs" aria-label="Search saved jobs" /></label><span className="meta">{filtered.length} saved</span></div>{filtered.length ? <div className="item-list">{filtered.map(item => <a className="list-item" key={item.id} href={`#/jobs/${encodeURIComponent(item.id)}`}><span className="list-item-identity"><span className="list-item-copy"><b>{item.title}</b><small>{item.company}</small></span></span><span className="list-item-trailing"><ArrowRight size={16} /></span></a>)}</div> : <div className="blank">{search ? 'No saved jobs match this search.' : 'No saved jobs yet. Add a job to get started.'}</div>}</CardContent></Card>}
     <Dialog open={id === 'new' || editing} onOpenChange={open => { if (!open) { setEditing(false); if (id === 'new') window.location.hash = '/jobs'; } }}><DialogContent><DialogHeader><DialogTitle>{editing ? 'Edit job' : 'Add job'}</DialogTitle></DialogHeader><JobForm key={editing ? job?.id : 'new'} job={editing ? job : undefined} onSave={save} /></DialogContent></Dialog>
   </>;
 }

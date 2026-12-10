@@ -46,6 +46,76 @@ test('creates, edits, reloads and archives a saved job independently of applicat
   expect(mutations).toEqual(['POST', 'PATCH', 'DELETE']);
 });
 
+test('fetches job details without overwriting edits or saving automatically', async ({ page }, testInfo) => {
+  const { promise: pending, resolve: release } = Promise.withResolvers<void>();
+  let requests = 0;
+  let saves = 0;
+  await page.route('**/api/v1/jobs', route => {
+    if (route.request().method() === 'POST') saves++;
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.route('**/api/v1/jobs/import', async route => {
+    requests++;
+    expect(route.request().postDataJSON()).toEqual({ url: 'https://example.com/job' });
+    if (requests === 1) {
+      await pending;
+      return route.fulfill({ json: { data: { title: 'Imported role', company: 'Imported company', description: 'Build useful systems' } } });
+    }
+    if (requests === 2) return route.fulfill({ json: { data: { title: 'Latest imported role', company: 'Latest imported company', description: 'Latest imported description' } } });
+    return route.fulfill({ status: 422, json: { detail: 'Could not fetch this posting.' } });
+  });
+  await page.goto('/#/jobs');
+  await page.getByRole('link', { name: 'Add job' }).click();
+  await page.getByLabel('Job URL').fill('https://example.com/job');
+  await page.getByLabel('Role', { exact: true }).fill('My role');
+  await page.getByRole('button', { name: 'Fetch job details' }).click();
+  await expect(page.getByRole('button', { name: 'Fetching job details…' })).toBeDisabled();
+  await page.getByLabel('Company', { exact: true }).fill('My company');
+  release();
+  await expect(page.getByRole('status').filter({ hasText: 'Details fetched' })).toBeVisible();
+  await expect(page.getByLabel('Role', { exact: true })).toHaveValue('My role');
+  await expect(page.getByLabel('Company', { exact: true })).toHaveValue('My company');
+  await expect(page.getByRole('textbox', { name: 'Job description' })).toHaveValue('Build useful systems');
+  expect(saves).toBe(0);
+  await page.getByRole('button', { name: 'Fetch job details' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Latest details fetched' })).toBeVisible();
+  await expect(page.getByLabel('Role', { exact: true })).toHaveValue('My role');
+  await expect(page.getByLabel('Company', { exact: true })).toHaveValue('My company');
+  await expect(page.getByRole('textbox', { name: 'Job description' })).toHaveValue('Latest imported description');
+  expect(saves).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('job-import.png') });
+  await page.getByRole('button', { name: 'Fetch job details' }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not fetch this posting.');
+  await expect(page.getByLabel('Role', { exact: true })).toHaveValue('My role');
+  expect(saves).toBe(0);
+});
+
+test('updates each unedited field from the latest successful fetch', async ({ page }) => {
+  const results = [
+    { title: 'First role', company: 'First company', description: 'First description' },
+    { title: 'Latest role', company: 'Latest company', description: 'Latest description' },
+  ];
+  let requests = 0;
+  let saves = 0;
+  await page.route('**/api/v1/jobs', route => {
+    if (route.request().method() === 'POST') saves++;
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.route('**/api/v1/jobs/import', route => route.fulfill({ json: { data: results[requests++] } }));
+  await page.goto('/#/jobs');
+  await page.getByRole('link', { name: 'Add job' }).click();
+  await page.getByLabel('Job URL').fill('https://example.com/job');
+  await page.getByRole('button', { name: 'Fetch job details' }).click();
+  await expect(page.getByLabel('Role', { exact: true })).toHaveValue('First role');
+  await expect(page.getByLabel('Company', { exact: true })).toHaveValue('First company');
+  await expect(page.getByRole('textbox', { name: 'Job description' })).toHaveValue('First description');
+  await page.getByRole('button', { name: 'Fetch job details' }).click();
+  await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Latest role');
+  await expect(page.getByLabel('Company', { exact: true })).toHaveValue('Latest company');
+  await expect(page.getByRole('textbox', { name: 'Job description' })).toHaveValue('Latest description');
+  expect(saves).toBe(0);
+});
+
 test('shows loading and recovers from a jobs API error', async ({ page }) => {
   const { promise: pending, resolve: release } = Promise.withResolvers<void>();
   let attempts = 0;
@@ -78,6 +148,7 @@ test('shows saved match evidence and deletes it from history', async ({ page }) 
   await page.goto('/#/jobs/job_12345678');
   const history = page.getByRole('region', { name: 'Match history' });
   await expect(history.getByText(/Synthetic CV/)).toBeVisible();
+  await history.getByText('Match details').click();
   await expect(history.getByText(/TypeScript services/)).toBeVisible();
   await history.getByRole('button', { name: 'Delete match' }).click();
   await expect(history.getByText('No saved matches for this job.')).toBeVisible();

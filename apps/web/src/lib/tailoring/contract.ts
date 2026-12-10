@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { MAX_RESUME_CONTENT_CHARACTERS, opaqueIdSchema } from '../api-contract/common';
 import { revisionTokenSchema } from '../api-contract/resumes';
 
+export const tailoringDiagnosticSchema = z.enum(['response_json', 'response_envelope', 'response_incomplete', 'response_refusal', 'draft_json', 'draft_schema', 'section_heading', 'experience_date', 'block_limits', 'document_limit', 'source_structure']);
+export type TailoringDiagnostic = z.infer<typeof tailoringDiagnosticSchema>;
+
 export type { TailoredBlock, TailoredDraft, TailoredDraftSummary } from '@lokr/database';
 
 const boundedText = (max: number) => z.string().min(1).max(max).refine(

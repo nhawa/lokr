@@ -5,7 +5,7 @@ const job = 'Requires TypeScript and SQL.';
 const resume = 'Built TypeScript services.';
 const supported = { requirement: 'TypeScript', status: 'supported' as const, evidence: 'TypeScript services' };
 
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('matching', () => {
   it('calculates a deterministic equal-weight score excluding unclear criteria', () => {
@@ -51,6 +51,26 @@ describe('matching', () => {
   it('rejects a model response that invents evidence', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [{ ...supported, evidence: 'invented' }] }) } }] })));
     await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).rejects.toThrow('ungrounded');
+  });
+  it('logs only safe diagnostic categories for invalid responses', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const envelope = (content: string) => JSON.stringify({ choices: [{ message: { content } }] });
+    const cases = [
+      ['private response', 'response_json'],
+      [JSON.stringify({ secret: 'private response' }), 'response_envelope'],
+      [envelope('private response'), 'analysis_json'],
+      [envelope(JSON.stringify({ criteria: [], secret: 'private response' })), 'analysis_schema'],
+      [envelope(JSON.stringify({ criteria: [{ ...supported, requirement: 'private response' }] })), 'job_quote_mismatch'],
+      [envelope(JSON.stringify({ criteria: [supported, supported] })), 'duplicate_requirement'],
+      [envelope(JSON.stringify({ criteria: [{ ...supported, evidence: 'private response' }] })), 'cv_quote_mismatch'],
+      [envelope(JSON.stringify({ criteria: [{ ...supported, status: 'not_found' }] })), 'unexpected_cv_evidence'],
+    ];
+    for (const [body, reason] of cases) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body)));
+      await expect(matchJob({ key: 'private key', model: 'test-model', job, resume })).rejects.toMatchObject({ code: 'invalid_response', diagnostic: reason });
+      expect(warning).toHaveBeenLastCalledWith('[CV match] Invalid provider response', { reason });
+    }
+    expect(JSON.stringify(warning.mock.calls)).not.toMatch(/private|TypeScript|SQL/);
   });
   it('handles network and provider errors without exposing response bodies', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(new Response('secret body', { status: 401 })));

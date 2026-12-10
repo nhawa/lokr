@@ -59,6 +59,20 @@ describe('AI match tasks', () => {
     expect(repo.fail).toHaveBeenLastCalledWith('owner_12345678', 'task_12345678', 'interrupted');
     expect((await PATCH(request('PATCH', { failureCode: 'secret details' }), context)).status).toBe(400);
   });
+  it('records only validated diagnostic categories for owned failed tasks', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    repo.fail.mockResolvedValueOnce({ status: 'failed' }).mockResolvedValueOnce(null);
+    const response = await PATCH(request('PATCH', { failureCode: 'invalid_response', diagnostic: 'cv_quote_mismatch' }), context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'failed' });
+    expect(warning).toHaveBeenCalledWith('[CV match] Task failed', { taskId: 'task_12345678', failureCode: 'invalid_response', diagnostic: 'cv_quote_mismatch' });
+    expect((await PATCH(request('PATCH', { failureCode: 'invalid_response', diagnostic: 'private CV text' }), context)).status).toBe(400);
+    expect((await PATCH(request('PATCH', { failureCode: 'network_error', diagnostic: 'cv_quote_mismatch' }), context)).status).toBe(400);
+    expect((await PATCH(request('PATCH', { failureCode: 'invalid_response', diagnostic: 'cv_quote_mismatch' }, 'http://localhost', false), context)).status).toBe(401);
+    expect((await PATCH(request('PATCH', { failureCode: 'invalid_response', diagnostic: 'cv_quote_mismatch' }), context)).status).toBe(404);
+    expect(warning).toHaveBeenCalledTimes(1);
+    warning.mockRestore();
+  });
   it('deletes only an owned task', async () => {
     repo.delete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     expect((await DELETE(request('DELETE'), context)).status).toBe(204);

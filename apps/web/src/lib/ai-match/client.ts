@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { matchResultSchema, type MatchFailureCode, type MatchTask } from './contract';
+import { matchResultSchema, type MatchDiagnostic, type MatchFailureCode, type MatchTask } from './contract';
 
 export class MatchError extends Error {
-  constructor(message: string, public readonly code: MatchFailureCode) { super(message); }
+  constructor(message: string, public readonly code: MatchFailureCode, public readonly diagnostic?: MatchDiagnostic) { super(message); }
 }
 
 async function taskRequest(path: string, init?: RequestInit): Promise<Response> {
@@ -19,7 +19,7 @@ export async function createMatchTask(input: { jobId: string; resumeId: string; 
   return (await taskRequest('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })).json();
 }
 
-export async function updateMatchTask(id: string, input: { result: { criteria: MatchResult['criteria'] } } | { failureCode: MatchFailureCode }): Promise<MatchTask> {
+export async function updateMatchTask(id: string, input: { result: { criteria: MatchResult['criteria'] } } | { failureCode: MatchFailureCode; diagnostic?: MatchDiagnostic }): Promise<MatchTask> {
   return (await taskRequest(`/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })).json();
 }
 
@@ -29,15 +29,22 @@ export async function deleteMatchTask(id: string): Promise<void> {
 
 export type MatchResult = z.infer<typeof matchResultSchema> & { score: number | null };
 
+class MatchValidationError extends Error {
+  constructor(readonly reason: MatchDiagnostic) {
+    super(reason);
+  }
+}
+
 export function validateMatch(value: unknown, job: string, resume: string): MatchResult {
   const result = matchResultSchema.parse(value);
   const seen = new Set<string>();
   for (const item of result.criteria) {
-    if (!item.requirement.trim() || !job.includes(item.requirement) || seen.has(item.requirement)) throw new Error('Invalid job evidence.');
+    if (!item.requirement.trim() || !job.includes(item.requirement)) throw new MatchValidationError('job_quote_mismatch');
+    if (seen.has(item.requirement)) throw new MatchValidationError('duplicate_requirement');
     seen.add(item.requirement);
     if (item.status === 'supported' || item.status === 'partial') {
-      if (!item.evidence.trim() || !resume.includes(item.evidence)) throw new Error('Invalid CV evidence.');
-    } else if (item.evidence !== '') throw new Error('Unexpected CV evidence.');
+      if (!item.evidence.trim() || !resume.includes(item.evidence)) throw new MatchValidationError('cv_quote_mismatch');
+    } else if (item.evidence !== '') throw new MatchValidationError('unexpected_cv_evidence');
   }
   const scored = result.criteria.filter(item => item.status !== 'unclear');
   const points = scored.reduce((sum, item) => sum + (item.status === 'supported' ? 1 : item.status === 'partial' ? 0.5 : 0), 0);
@@ -92,10 +99,19 @@ export async function matchJob(input: { key: string; model: string; job: string;
     const bytes = new Uint8Array(size);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    let stage: MatchDiagnostic = 'response_json';
     try {
       const envelope: unknown = JSON.parse(new TextDecoder().decode(bytes));
+      stage = 'response_envelope';
       const parsed = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })).length(1) }).passthrough().parse(envelope);
-      return validateMatch(JSON.parse(parsed.choices[0].message.content), input.job, input.resume);
-    } catch { throw new MatchError(`${provider} returned an invalid or ungrounded analysis. No result was accepted.`, 'invalid_response'); }
+      stage = 'analysis_json';
+      const analysis: unknown = JSON.parse(parsed.choices[0].message.content);
+      stage = 'analysis_schema';
+      return validateMatch(analysis, input.job, input.resume);
+    } catch (error) {
+      const diagnostic = error instanceof MatchValidationError ? error.reason : stage;
+      console.warn('[CV match] Invalid provider response', { reason: diagnostic });
+      throw new MatchError(`${provider} returned an invalid or ungrounded analysis. No result was accepted.`, 'invalid_response', diagnostic);
+    }
   } finally { clearTimeout(timer); }
 }

@@ -21,6 +21,7 @@ export async function PATCH(request: Request, { params }: Context): Promise<Resp
     const repository = getAiMatchTaskRepository();
     if ('failureCode' in parsed.data) {
       const task = await repository.fail(owner.ownerId, taskId, parsed.data.failureCode);
+      if (task) console.warn('[CV match] Task failed', { taskId, failureCode: parsed.data.failureCode, ...(parsed.data.diagnostic ? { diagnostic: parsed.data.diagnostic } : {}) });
       return task ? Response.json(task) : problemResponse(problem('not_found', id));
     }
     const input = await repository.getInput(owner.ownerId, taskId);

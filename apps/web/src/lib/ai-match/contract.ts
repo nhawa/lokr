@@ -3,6 +3,8 @@ import { opaqueIdSchema } from '../api-contract/common';
 
 export const failureCodeSchema = z.enum(['provider_error', 'timeout', 'network_error', 'invalid_response', 'internal_error', 'interrupted']);
 export type MatchFailureCode = z.infer<typeof failureCodeSchema>;
+export const matchDiagnosticSchema = z.enum(['response_json', 'response_envelope', 'analysis_json', 'analysis_schema', 'job_quote_mismatch', 'duplicate_requirement', 'cv_quote_mismatch', 'unexpected_cv_evidence']);
+export type MatchDiagnostic = z.infer<typeof matchDiagnosticSchema>;
 
 export const createMatchTaskSchema = z.object({
   jobId: opaqueIdSchema, resumeId: opaqueIdSchema, resumeVersionId: opaqueIdSchema,
@@ -17,7 +19,7 @@ export const matchResultSchema = z.object({ criteria: z.array(z.object({
 
 export const updateMatchTaskSchema = z.union([
   z.object({ result: matchResultSchema }).strict(),
-  z.object({ failureCode: failureCodeSchema }).strict(),
+  z.object({ failureCode: failureCodeSchema, diagnostic: matchDiagnosticSchema.optional() }).strict().refine(value => !value.diagnostic || value.failureCode === 'invalid_response'),
 ]);
 
 export type MatchTask = {
