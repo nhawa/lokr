@@ -11,13 +11,14 @@ import type { TailoringFocus } from '../lib/tailoring/client';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { TailoringFocusButton, useTailoringFocusSelection } from './tailoring-focus';
 
 function MatchCriteria({ criteria, resumeVersionId, focus, onSelect }: { criteria: MatchResult['criteria']; resumeVersionId: string; focus: TailoringFocus[]; onSelect: (requirement: string, resumeVersionId: string) => void }) {
   return <ul className="grid min-w-0 gap-3">{criteria.map(item => <li key={item.requirement} className="grid min-w-0 gap-3 rounded-lg border border-neutral-200 p-4">
     <Badge variant={item.status === 'supported' ? 'success' : item.status === 'partial' ? 'warning' : 'default'} className="capitalize">{item.status.replace('_', ' ')}</Badge>
     <div className="grid min-w-0 gap-1"><p className="text-xs font-medium text-neutral-500">Job requirement</p><p className="break-words">“{item.requirement}”</p></div>
     {item.evidence && <div className="grid min-w-0 gap-1"><p className="text-xs font-medium text-neutral-500">CV evidence</p><p className="break-words">“{item.evidence}”</p></div>}
-    <div><Button type="button" variant="secondary" aria-pressed={focus.some(entry => entry.requirement === item.requirement && entry.resumeVersionId === resumeVersionId)} aria-label={`Toggle tailoring focus for ${item.requirement}`} onClick={() => onSelect(item.requirement, resumeVersionId)}>{focus.some(entry => entry.requirement === item.requirement && entry.resumeVersionId === resumeVersionId) ? 'Remove from Tailored CV' : 'Add to Tailored CV'}</Button></div>
+    <div><TailoringFocusButton requirement={item.requirement} resumeVersionId={resumeVersionId} focus={focus} onSelect={onSelect} /></div>
   </li>)}</ul>;
 }
 
@@ -33,7 +34,7 @@ export function JobMatch({ jobId, description, focus, onFocusChange }: { jobId: 
   const [versionId, setVersionId] = useState('');
   const [consent, setConsent] = useState(false);
   const [result, setResult] = useState<{ match: MatchResult; resumeVersionId: string } | null>(null);
-  const [focusError, setFocusError] = useState('');
+  const { focusError, selectFocus } = useTailoringFocusSelection(focus, onFocusChange);
   const [history, setHistory] = useState<MatchTask[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState('');
@@ -49,20 +50,6 @@ export function JobMatch({ jobId, description, focus, onFocusChange }: { jobId: 
     return () => { active = false; window.clearTimeout(timer); };
   }, [jobId]);
   const connection = connections.find(item => item.isDefault && item.model) ?? connections.find(item => item.model);
-  function selectFocus(requirement: string, resumeVersionId: string) {
-    const existing = focus.find(entry => entry.requirement === requirement && entry.resumeVersionId === resumeVersionId);
-    if (!existing && focus.length >= 12) {
-      setFocusError('Choose at most 12 requirements. Remove one before adding another.');
-      return;
-    }
-    if (!existing && requirement.length > 1000) {
-      setFocusError('This requirement is too long to use as a focus (maximum 1,000 characters).');
-      return;
-    }
-    setFocusError('');
-    const others = focus.filter(entry => entry.requirement !== requirement || entry.resumeVersionId !== resumeVersionId);
-    onFocusChange(existing ? others : [...others, { requirement, resumeVersionId }]);
-  }
 
   async function open() {
     setBusy(true); setError('');
