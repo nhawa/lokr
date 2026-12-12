@@ -94,20 +94,23 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
   const retry = (block: string) => () => setRetries(current => [...current, block]);
   const gated = (block: string, content: ReactNode, rows?: number) => <StatusGate fixture={fixtureBlock && fixtureBlock !== block ? '' : retries.includes(block) ? '' : fixture} block={block} rows={rows} retry={retry(block)}>{content}</StatusGate>;
   const currentTitle = view === 'dashboard' ? 'Overview' : navigation.find(item => item.key === view)?.label || 'Page not found';
+  const needsWorkspaceResumes = (view === 'cv' && id !== 'tailored') || view === 'sample-applications' || view === 'jobs';
   useEffect(() => { document.title = `${currentTitle} · Lokr`; }, [currentTitle]);
   useEffect(() => {
+    if (!needsWorkspaceResumes) return;
     let active = true;
-    void (async () => {
+    const timer = window.setTimeout(() => { void (async () => {
       try {
         const summaries = await listResumes();
+        if (!active) return;
         const remote = (await Promise.all(summaries.map(async item => (await listVersions(item.id)).map(detail => apiResume(item, detail))))).flat();
         if (active) setStoredData(current => ({ ...current, resumes: [...remote.filter(item => !item.resumeId || !archivedResumeIds.current.has(item.resumeId)), ...current.resumes.filter(item => item.apiBacked && !archivedResumeIds.current.has(item.resumeId || '') && !remote.some(version => version.id === item.id))] }));
       } catch (error) {
         if (active) setNotice(error instanceof Error ? `Resume service unavailable: ${error.message}` : 'Resume service unavailable.');
       }
-    })();
-    return () => { active = false; };
-  }, []);
+    })(); }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [needsWorkspaceResumes]);
   useEffect(() => { if (!notice) return; const timer = window.setTimeout(() => setNotice(''), 3200); return () => window.clearTimeout(timer); }, [notice]);
   const update = (next: WorkspaceData, message: string) => { setStoredData(next); setNotice(message); };
   const updateVersion = (detail: ResumeVersionDetail) => setStoredData(current => ({ ...current, resumes: current.resumes.map(item => item.resumeId === detail.resumeId && item.versionId === detail.id ? { ...item, revision: detail.content?.revision, reviewState: reviewState(detail), extractionStatus: detail.extractionStatus, extractionFailureCategory: detail.extractionFailureCategory, text: activeText(detail) } : item) }));
@@ -317,7 +320,7 @@ function DocumentEditor({ doc }: { doc: Resume }) {
         if (active && generation === candidateGeneration.current) setCandidateError('Could not refresh candidate status. Try again.');
       }
     };
-    void poll();
+    timer = window.setTimeout(poll, 0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [candidate?.id, candidatePoll, doc.resumeId]);
   const [pollCycle, setPollCycle] = useState(0);
@@ -346,7 +349,7 @@ function DocumentEditor({ doc }: { doc: Resume }) {
         if (active && generation === pollGeneration.current) { setStatusError('Could not refresh extraction status.'); setPollStopped(true); }
       }
     };
-    void poll();
+    timer = window.setTimeout(poll, 0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [doc.resumeId, doc.versionId, pendingExtraction, pollCycle]);
   const refreshExtraction = async (retry: boolean) => {
@@ -375,7 +378,7 @@ function DocumentEditor({ doc }: { doc: Resume }) {
   useEffect(() => {
     if (!doc.apiBacked || !doc.resumeId || !doc.versionId) return;
     let active = true;
-    void (async () => {
+    const timer = window.setTimeout(() => { void (async () => {
       try {
         const result = await listCvEnrichmentArtifacts(doc.resumeId!, doc.versionId!);
         if (active) setArtifacts(result);
@@ -384,8 +387,8 @@ function DocumentEditor({ doc }: { doc: Resume }) {
       } finally {
         if (active) setArtifactsLoaded(true);
       }
-    })();
-    return () => { active = false; };
+    })(); }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [doc.apiBacked, doc.resumeId, doc.versionId]);
   const replaceVersion = (detail: ResumeVersionDetail, message: string) => {
     const updated: Resume = { ...doc, versionId: detail.id, revision: detail.content?.revision, reviewState: reviewState(detail), extractionStatus: detail.extractionStatus, extractionFailureCategory: detail.extractionFailureCategory, text: activeText(detail), createdAt: detail.createdAt };

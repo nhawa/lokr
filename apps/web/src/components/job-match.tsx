@@ -37,13 +37,17 @@ export function JobMatch({ jobId, description, focus, onFocusChange }: { jobId: 
   const [history, setHistory] = useState<MatchTask[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState('');
-  async function loadHistory() {
+  async function loadHistory(isActive: () => boolean = () => true) {
     setHistoryLoading(true); setHistoryError('');
-    try { setHistory((await listMatchTasks()).filter(task => task.jobId === jobId)); }
-    catch { setHistoryError('Could not load match history.'); }
-    finally { setHistoryLoading(false); }
+    try { const tasks = await listMatchTasks(); if (isActive()) setHistory(tasks.filter(task => task.jobId === jobId)); }
+    catch { if (isActive()) setHistoryError('Could not load match history.'); }
+    finally { if (isActive()) setHistoryLoading(false); }
   }
-  useEffect(() => { void loadHistory(); }, [jobId]);
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => { void loadHistory(() => active); }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [jobId]);
   const connection = connections.find(item => item.isDefault && item.model) ?? connections.find(item => item.model);
   function selectFocus(requirement: string, resumeVersionId: string) {
     const existing = focus.find(entry => entry.requirement === requirement && entry.resumeVersionId === resumeVersionId);

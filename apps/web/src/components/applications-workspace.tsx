@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Plus } from 'lucide-react';
 import { listResumes, listVersions } from '../lib/resumes/client';
 import { listTailoredDrafts, type TailoredDraftSummary } from '../lib/tailoring/client';
@@ -51,38 +51,48 @@ export function ApplicationsWorkspace({ id, jobId }: { id?: string; jobId?: stri
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setError(''); setDetail(null);
     try {
       if (id === 'new') {
-        const [jobList, summaries] = await Promise.all([request<{ data: Job[] }>('/api/v1/jobs'), listResumes()]);
+        const [jobList, summaries] = await Promise.all([request<{ data: Job[] }>('/api/v1/jobs', { signal }), listResumes()]);
+        if (signal?.aborted) return;
         const allVersions = (await Promise.all(summaries.map(async resume => (await listVersions(resume.id)).map(version => ({ id: version.id, label: resume.label, version: version.version }))))).flat();
-        setJobs(jobList.data); setVersions(allVersions);
+        if (!signal?.aborted) { setJobs(jobList.data); setVersions(allVersions); }
       } else if (id) {
-        const result = await request<Detail>(`/api/v1/applications/${encodeURIComponent(id)}`);
-        setDetail(result); setStatus(result.status);
-        setActionText(result.nextAction?.text ?? '');
-        setActionDue(localDateTime(result.nextAction?.dueAt ?? null));
+        const result = await request<Detail>(`/api/v1/applications/${encodeURIComponent(id)}`, { signal });
+        if (!signal?.aborted) {
+          setDetail(result); setStatus(result.status);
+          setActionText(result.nextAction?.text ?? '');
+          setActionDue(localDateTime(result.nextAction?.dueAt ?? null));
+        }
       } else {
-        const result = await request<{ data: Application[] }>('/api/v1/applications');
-        setItems(result.data);
+        const result = await request<{ data: Application[] }>('/api/v1/applications', { signal });
+        if (!signal?.aborted) setItems(result.data);
       }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Applications could not be loaded.'); }
-    finally { setLoading(false); }
+    } catch (reason) { if (!signal?.aborted) setError(reason instanceof Error ? reason.message : 'Applications could not be loaded.'); }
+    finally { if (!signal?.aborted) setLoading(false); }
   }, [id]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => { void load(controller.signal); }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [load]);
   useEffect(() => { setSelectedJob(jobId || ''); setSelectedVersion(''); setSelectedDraft(''); setNote(''); setSaveError(''); }, [id, jobId]);
   useEffect(() => {
     setDrafts([]); setDraftError('');
     if (id !== 'new' || !selectedJob) { setDraftLoading(false); return; }
     const controller = new AbortController();
     setDraftLoading(true);
-    listTailoredDrafts(selectedJob, controller.signal).then(data => {
-      if (!controller.signal.aborted) setDrafts(data);
-    }).catch(reason => {
-      if (!controller.signal.aborted) setDraftError(reason instanceof Error ? reason.message : 'Could not load tailored CVs.');
-    }).finally(() => { if (!controller.signal.aborted) setDraftLoading(false); });
-    return () => controller.abort();
+    const timer = window.setTimeout(() => {
+      listTailoredDrafts(selectedJob, controller.signal).then(data => {
+        if (!controller.signal.aborted) setDrafts(data);
+      }).catch(reason => {
+        if (!controller.signal.aborted) setDraftError(reason instanceof Error ? reason.message : 'Could not load tailored CVs.');
+      }).finally(() => { if (!controller.signal.aborted) setDraftLoading(false); });
+    }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [id, selectedJob, draftAttempt]);
   const save = async (event: React.FormEvent) => {
     event.preventDefault();

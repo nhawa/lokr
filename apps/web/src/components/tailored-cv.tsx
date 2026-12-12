@@ -96,12 +96,14 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
-    listTailoredDrafts(jobId, controller.signal).then(data => {
-      if (!controller.signal.aborted) setHistory(data);
-    }).catch(reason => {
-      if (!controller.signal.aborted) setHistoryError(reason instanceof Error ? reason.message : 'Could not load draft history.');
-    });
-    return () => controller.abort();
+    const timer = window.setTimeout(() => {
+      listTailoredDrafts(jobId, controller.signal).then(data => {
+        if (!controller.signal.aborted) setHistory(data);
+      }).catch(reason => {
+        if (!controller.signal.aborted) setHistoryError(reason instanceof Error ? reason.message : 'Could not load draft history.');
+      });
+    }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [jobId, historyAttempt]);
 
   useEffect(() => {
