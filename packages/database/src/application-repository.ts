@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import type { DatabaseClient } from './client';
-import { applicationEvents, applications, jobs, resumes, resumeVersions, tailoredDrafts } from './schema';
+import { aiMatchTasks, applicationEvents, applications, jobs, resumes, resumeVersions, tailoredDrafts } from './schema';
 
 export type ApplicationStatus = 'saved' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'withdrawn';
 export type Application = { id: string; jobId: string; resumeVersionId: string; tailoredCv: { draftId: string; revision: string; text: string; reviewedAt: string | null } | null; status: ApplicationStatus; nextAction: { text: string; dueAt: string | null } | null; createdAt: string; updatedAt: string; job: { title: string; company: string }; resume: { label: string; version: number } };
@@ -38,12 +38,24 @@ export class ApplicationRepository {
     return row ? serialize(row) : null;
   }
 
-  async get(ownerId: string, id: string): Promise<(Application & { events: ApplicationEvent[] }) | null> {
-    const application = await this.find(ownerId, id);
-    if (!application) return null;
-    const events = await this.database.select({ id: applicationEvents.id, type: applicationEvents.type, oldStatus: applicationEvents.oldStatus, newStatus: applicationEvents.newStatus, note: applicationEvents.note, createdAt: applicationEvents.createdAt })
-      .from(applicationEvents).where(eq(applicationEvents.applicationId, id)).orderBy(asc(applicationEvents.createdAt), asc(applicationEvents.id));
-    return { ...application, events: events.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })) };
+  async get(ownerId: string, id: string) {
+    const [row] = await this.database.select({ ...fields, jobDescription: jobs.description }).from(applications)
+      .innerJoin(jobs, eq(applications.jobId, jobs.id))
+      .innerJoin(resumeVersions, eq(applications.resumeVersionId, resumeVersions.id)).innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id))
+      .where(and(eq(applications.ownerId, ownerId), eq(applications.id, id)));
+    if (!row) return null;
+    const { jobDescription, ...record } = row;
+    const [events, [match]] = await Promise.all([
+      this.database.select({ id: applicationEvents.id, type: applicationEvents.type, oldStatus: applicationEvents.oldStatus, newStatus: applicationEvents.newStatus, note: applicationEvents.note, createdAt: applicationEvents.createdAt })
+        .from(applicationEvents).where(eq(applicationEvents.applicationId, id)).orderBy(asc(applicationEvents.createdAt), asc(applicationEvents.id)),
+      this.database.select({ score: aiMatchTasks.score, result: aiMatchTasks.result, completedAt: aiMatchTasks.completedAt }).from(aiMatchTasks)
+        .where(and(eq(aiMatchTasks.ownerId, ownerId), eq(aiMatchTasks.jobId, row.jobId), eq(aiMatchTasks.resumeVersionId, row.resumeVersionId), eq(aiMatchTasks.status, 'completed'), isNotNull(aiMatchTasks.result)))
+        .orderBy(desc(aiMatchTasks.createdAt), desc(aiMatchTasks.id)).limit(1),
+    ]);
+    return { ...serialize(record), job: { ...record.job, description: jobDescription },
+      match: match ? { ...match, completedAt: match.completedAt?.toISOString() ?? null } : null,
+      events: events.map(event => ({ ...event, createdAt: event.createdAt.toISOString() })),
+    };
   }
 
   async dashboard(ownerId: string) {

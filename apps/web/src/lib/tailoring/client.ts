@@ -3,10 +3,12 @@ import { createTailoredDraftSchema, tailoredBlocksSchema, type TailoredBlock, ty
 import { preservesSourceStructure } from './source-structure';
 import { sourceExperienceHeader } from './source-dates';
 import { MAX_RESUME_CONTENT_CHARACTERS } from '../api-contract/common';
+import { pdfResponse } from '../pdf-download';
 
 export type { TailoredBlock, TailoredDraft, TailoredDraftSummary } from './contract';
 export type CreateTailoredDraftInput = z.input<typeof createTailoredDraftSchema>;
 export type TailoringFocus = { requirement: string; resumeVersionId: string; promptText?: string };
+export type TailoredStudioJob = { id: string; title: string; company: string; description: string; archived: boolean };
 
 export class TailoringValidationError extends Error {
   constructor(message: string, readonly diagnostic: TailoringDiagnostic) { super(message); }
@@ -39,6 +41,10 @@ export async function listTailoredDrafts(jobId: string, signal?: AbortSignal): P
   return (await json<{ data: TailoredDraftSummary[] }>(`?${new URLSearchParams({ jobId })}`, { signal })).data;
 }
 
+export async function listTailoredStudioJobs(signal?: AbortSignal): Promise<TailoredStudioJob[]> {
+  return (await json<{ data: TailoredStudioJob[] }>('/studio', { signal })).data;
+}
+
 export function getTailoredDraft(id: string): Promise<TailoredDraft> {
   return json(draftPath(id));
 }
@@ -62,10 +68,7 @@ export async function deleteTailoredDraft(id: string): Promise<void> {
 
 export async function exportTailoredDraft(id: string, revision: string): Promise<Blob> {
   const response = await request(`${draftPath(id)}/export?${new URLSearchParams({ revision })}`);
-  if (response.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/pdf') {
-    throw new Error('The server did not return a PDF.');
-  }
-  return response.blob();
+  return pdfResponse(response);
 }
 
 const nullableString = { type: ['string', 'null'] };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getStoredOpenAIKey, listAIConnections } from '../lib/ai-connections/client';
 import { getCustomAIConnection, type CustomAIConnection } from '../lib/ai-connections/custom';
 import type { ResumeSummary, ResumeVersionDetail } from '../lib/api-contract/resumes';
@@ -15,25 +15,31 @@ import { splitTailoredBlocks } from '../lib/tailoring/split-blocks';
 import { sourceExperienceHeader } from '../lib/tailoring/source-dates';
 import { splitSourceDates } from '../lib/tailoring/date-tokens';
 import { rewriteTailoredBlock } from '../lib/tailoring/rewrite';
-import { renderResumeTemplate, toResumeTemplateData } from '../lib/resume-template';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { CvPreview } from './cv-preview';
+import { CvPreviewDialog } from './cv-preview-dialog';
+import { CoverLetterDialog } from './cover-letter-dialog';
 
 type SourceOptions = { resumes: ResumeSummary[]; openAIModel: string | null; custom: CustomAIConnection | null };
 type Editor = { draft: TailoredDraft } | { input: Omit<CreateTailoredDraftInput, 'blocks'>; sourceText: string; blocks: TailoredBlock[] };
 type Row = { id: number; text: string; label: string; hidden?: boolean; clearEvidence?: boolean; structure?: TailoredBlock['structure']; originalIndex?: number };
-type HistoryEntry = Pick<TailoredDraftSummary, 'id' | 'createdAt' | 'reviewedAt' | 'model'>;
-type Props = { jobId: string; description: string; focus: TailoringFocus[]; onFocusChange: (focus: TailoringFocus[]) => void };
+type HistoryEntry = Pick<TailoredDraftSummary, 'id' | 'createdAt' | 'reviewedAt' | 'model' | 'revision'>;
+type Props = {
+  jobId: string; description: string; focus: TailoringFocus[]; onFocusChange: (focus: TailoringFocus[]) => void;
+  mode?: 'job' | 'studio'; renderJobPicker?: (canSwitch: () => boolean) => ReactNode; onDraftsEmpty?: () => void; coverLetterHref?: string; attachedDraft?: { draftId: string; revision: string } | null;
+};
 
 export function TailoredCv(props: Props) {
   return <TailoredCvForJob key={props.jobId} {...props} />;
 }
 
-function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
+function TailoredCvForJob({ jobId, description, focus, onFocusChange, mode = 'job', renderJobPicker, onDraftsEmpty, coverLetterHref, attachedDraft }: Props) {
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [historyError, setHistoryError] = useState('');
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [generatorOpen, setGeneratorOpen] = useState(false);
+  const [generationAttempted, setGenerationAttempted] = useState(false);
   const [sources, setSources] = useState<SourceOptions | null>(null);
   const [resumeId, setResumeId] = useState('');
   const [versions, setVersions] = useState<ResumeVersionDetail[]>([]);
@@ -44,18 +50,31 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [focusEditor, setFocusEditor] = useState(0);
   const editorField = useRef<HTMLFieldSetElement>(null);
-  const previewBox = useRef<HTMLDivElement>(null);
-  const [previewScale, setPreviewScale] = useState(1);
   const [rows, setRows] = useState<Row[]>([]);
   const nextRow = useRef(0);
   const [rewrite, setRewrite] = useState<{ id: number; steering: string; consent: boolean; model: string | null; custom: CustomAIConnection | null; candidate: string | null } | null>(null);
   const rewriteKey = useRef('');
   const rewriteSnapshot = useRef<{ rows: Row[]; sourceText: string; description: string } | null>(null);
   const [busy, setBusy] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const [letterOpen, setLetterOpen] = useState(false);
+  const letterButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const focusMismatch = focus.some(item => (versionId && item.resumeVersionId !== versionId) || !description.includes(item.requirement));
   const invalidFocus = focus.some(item => !(item.promptText ?? item.requirement).trim());
+  const generationErrors = [
+    ...(!sources ? ['Load CVs and AI settings before generating.'] : []),
+    ...(sources && !resumeId ? ['Choose a source CV.'] : []),
+    ...(sources && resumeId && !versionId ? ['Choose a reviewed CV version.'] : []),
+    ...(focusMismatch ? ['Choose the same reviewed CV version used for these matches and remove requirements no longer in the job description.'] : []),
+    ...(invalidFocus ? ['Enter a tailoring point for every selected requirement.'] : []),
+    ...(focus.length > 0 && confirmedFocus !== focus ? ['Confirm that all selected tailoring points are true.'] : []),
+    ...(sources && !(sources.custom || sources.openAIModel) ? ['Configure an AI model and browser key in Settings.'] : []),
+    ...(!description.trim() ? ['Save a job description before generating a draft.'] : []),
+    ...(sources && (sources.custom || sources.openAIModel) && !consent ? ['Agree to send the disclosed data to the selected provider.'] : []),
+  ];
 
   const loadingHistory = !history && !historyError;
   const saved = editor && 'draft' in editor ? editor.draft : null;
@@ -83,16 +102,6 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
     return heading + row.text;
   }).join('\n\n');
 
-  const editorOpen = !!editor;
-  useEffect(() => {
-    const box = previewBox.current;
-    if (!editorOpen || !box) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width > 0) setPreviewScale(Math.min(1, entry.contentRect.width / 816));
-    });
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [editorOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -115,8 +124,13 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
   useEffect(() => {
     if (!dirty) return;
     function warn(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = ''; }
+    const confirmNavigation = (event: MouseEvent) => {
+      const anchor = (event.target as Element).closest('a[href^="#/"]');
+      if (anchor && !window.confirm('Discard unsaved tailored CV changes?')) { event.preventDefault(); event.stopPropagation(); }
+    };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    document.addEventListener('click', confirmNavigation, true);
+    return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('click', confirmNavigation, true); };
   }, [dirty]);
 
   async function perform(message: string, run: () => Promise<void>) {
@@ -140,8 +154,8 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
   }
 
   function acceptSaved(draft: TailoredDraft) {
-    const { id, createdAt, reviewedAt, model } = draft;
-    const summary = { id, createdAt, reviewedAt, model };
+    const { id, createdAt, reviewedAt, model, revision } = draft;
+    const summary = { id, createdAt, reviewedAt, model, revision };
     setHistory(items => items?.some(item => item.id === draft.id)
       ? items.map(item => item.id === draft.id ? summary : item)
       : [summary, ...(items ?? [])]);
@@ -150,7 +164,7 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
 
   function openGenerator() {
     setGeneratorOpen(true);
-    setSources(null); setResumeId(''); setVersionId(''); setVersions([]); setConsent(false);
+    setSources(null); setResumeId(''); setVersionId(''); setVersions([]); setConsent(false); setGenerationAttempted(false);
     void perform('Loading CVs and AI settings…', async () => {
       const [resumes, connections] = await Promise.all([listResumes(), listAIConnections()]);
       const connection = connections.find(item => item.isDefault && item.model) ?? connections.find(item => item.model);
@@ -172,8 +186,10 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
   }
 
   function generate() {
+    if (busy) return;
+    setGenerationAttempted(true);
     const model = sources?.custom?.model ?? sources?.openAIModel;
-    if (!sources || !model || !resumeId || !versionId || !description.trim() || !consent || focusMismatch || invalidFocus || (focus.length > 0 && confirmedFocus !== focus)) return;
+    if (generationErrors.length || !sources || !model) return;
     if (dirty && !window.confirm('Replace the unsaved tailored CV changes if generation succeeds?')) return;
     setConsent(false);
     void perform('Generating draft with AI provider…', async () => {
@@ -351,22 +367,12 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
   return <Card>
     <CardHeader><CardTitle>Tailored CV</CardTitle></CardHeader>
     <CardContent className="grid min-w-0 gap-5">
-      <p>Draft a CV for this job without changing the original. You can compare, edit, review, and export the draft as a PDF.</p>
-      {!description.trim() && <p>Save a job description before generating a draft.</p>}
-      {!generatorOpen ? <div><Button type="button" variant="secondary" disabled={!!busy || !description.trim()} onClick={openGenerator}>Create tailored draft</Button></div> : <fieldset disabled={!!busy} className="min-w-0">
+      {mode === 'studio' ? <p>Manage saved tailored CVs for this job. Create new drafts from Job Details.</p> : <>
+        {!description.trim() && <p>Save a job description before generating a draft.</p>}
+        {!generatorOpen ? <div><Button type="button" variant="secondary" disabled={!!busy} onClick={openGenerator}>Create tailored draft</Button></div> : <fieldset disabled={!!busy} className="min-w-0">
         {sources ? <>
           {!sources.resumes.length && <p>No CVs found. <a href="#/cv">Upload and review a CV</a> first.</p>}
           {!sources.custom && !sources.openAIModel && <p>Configure an AI model and browser key in <a href="#/settings">Settings</a> to generate a draft.</p>}
-          {sources.resumes.length > 0 && <>
-            <label className="form-field select-wrap">Source CV<select value={resumeId} onChange={event => chooseResume(event.target.value)}>
-              <option value="">Choose a CV</option>
-              {sources.resumes.map(resume => <option key={resume.id} value={resume.id}>{resume.label}</option>)}
-            </select></label>
-            {resumeId && (versions.length ? <label className="form-field select-wrap">Reviewed version<select value={versionId} onChange={event => { setVersionId(event.target.value); setConsent(false); }}>
-              <option value="">Choose a reviewed version</option>
-              {versions.map(version => <option key={version.id} value={version.id}>Version {version.version} · {version.document.filename}</option>)}
-            </select></label> : !busy && <p>This CV has no versions that are ready and reviewed.</p>)}
-          </>}
           {focus.length > 0 && <div className="job-source">
             <div className="mb-4">
               <p className="font-semibold">Selected job requirements <span className="font-normal text-neutral-500">({focus.length})</span></p>
@@ -410,16 +416,35 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
             </div>
             {focusMismatch && <p role="alert" className="text-amber-800">Choose the same reviewed CV version used for these matches, and remove requirements no longer present in this job description.</p>}
           </div>}
+          {sources.resumes.length > 0 && <>
+            <label className="form-field select-wrap">Source CV<select value={resumeId} onChange={event => chooseResume(event.target.value)}>
+              <option value="">Choose a CV</option>
+              {sources.resumes.map(resume => <option key={resume.id} value={resume.id}>{resume.label}</option>)}
+            </select></label>
+            {resumeId && (versions.length ? <label className="form-field select-wrap">Reviewed version<select value={versionId} onChange={event => { setVersionId(event.target.value); setConsent(false); }}>
+              <option value="">Choose a reviewed version</option>
+              {versions.map(version => <option key={version.id} value={version.id}>Version {version.version} · {version.document.filename}</option>)}
+            </select></label> : !busy && <p>This CV has no versions that are ready and reviewed.</p>)}
+          </>}
           {(sources.custom || sources.openAIModel) && <div className="job-source">
             <p>The selected CV text, saved job description, selected requirements and edited tailoring points leave your machine and go directly from this browser to {sources.custom ? 'your custom AI provider' : 'OpenAI'} at {sources.custom?.baseURL ?? 'https://api.openai.com/v1'} using model {sources.custom?.model ?? sources.openAIModel}. {sources.custom ? 'Your provider’s processing and retention terms apply.' : 'OpenAI’s processing and retention terms apply.'} The key stays in browser storage and is not sent to Lokr, but browser scripts and extensions may be able to access it. Saving a draft stores its text, supporting quotes, and a snapshot of the source CV in Lokr.</p>
             <label className="mt-3 flex items-start gap-2"><input className="mt-1" type="checkbox" checked={consent} disabled={!versionId || !!focusMismatch || invalidFocus} onChange={event => setConsent(event.target.checked)} />I agree to send this CV text, job description, selected requirements and edited tailoring points to {sources.custom ? 'this provider' : 'OpenAI'} to generate a draft.</label>
           </div>}
         </> : !busy && <Button type="button" variant="secondary" onClick={openGenerator}>Retry loading CVs and settings</Button>}
+        {generationAttempted && generationErrors.length > 0 && <div className="form-error my-3" role="alert"><p>Before generating a draft:</p><ul className="list-disc pl-5">{generationErrors.map(message => <li key={message}>{message}</li>)}</ul></div>}
         <div className="heading-actions">
-          {sources && <Button type="button" disabled={!!busy || !versionId || !!focusMismatch || invalidFocus || (focus.length > 0 && confirmedFocus !== focus) || !(sources.custom || sources.openAIModel) || !consent || !description.trim()} onClick={generate}>Generate draft</Button>}
+          <Button type="button" onClick={generate}>Generate draft</Button>
           <Button type="button" variant="secondary" disabled={!!busy} onClick={() => { setGeneratorOpen(false); setConsent(false); setError(''); }}>Cancel generation</Button>
         </div>
-      </fieldset>}
+        </fieldset>}
+      </>}
+
+      {renderJobPicker?.(() => {
+        if (busy) return false;
+        if (dirty && !window.confirm('Discard unsaved tailored CV changes if you switch jobs?')) return false;
+        return true;
+      })}
+
 
       {busy && <p role="status">{busy}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -544,15 +569,7 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
               <h3 className="font-medium text-neutral-900">Live preview</h3>
               <span>Fit to width · Letter size</span>
             </div>
-            <div ref={previewBox} className="h-[80vh] overflow-hidden rounded-md" role="region" aria-label="CV preview">
-              <iframe
-                title="Tailored CV preview"
-                sandbox=""
-                className="block w-[816px] max-w-none border-0 bg-white"
-                style={{ height: `calc(80vh / ${previewScale})`, transform: `scale(${previewScale})`, transformOrigin: 'top left' }}
-                srcDoc={`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"></head><body>${renderResumeTemplate(toResumeTemplateData(previewText))}<style>@media screen { .resume-document { max-width: 8.5in; min-height: 11in; box-shadow: none; } }</style></body></html>`}
-              />
-            </div>
+            <CvPreview text={previewText} />
           </section>
         </div>
         {saved && !dirty && !showReviewed && <label className="flex items-start gap-2"><input className="mt-1" type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />I confirm every claim in this saved draft is truthful, including claims with no verified source quote.</label>}
@@ -570,23 +587,14 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
               setNotice('Draft reviewed. You can now download the PDF.');
             });
           }}>Mark draft reviewed</Button>
-          <Button type="button" variant="secondary" disabled={!!busy || !showReviewed} onClick={() => {
-            if (!saved || !showReviewed) return;
-            void perform('Preparing PDF…', async () => {
-              const url = URL.createObjectURL(await exportTailoredDraft(saved.id, saved.revision));
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = 'tailored-cv.pdf';
-              document.body.append(link);
-              link.click();
-              link.remove();
-              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-            });
-          }}>Download PDF</Button>
+          <Button ref={previewButton} type="button" variant="secondary" disabled={!!busy || !previewText.trim()} onClick={() => setPreviewOpen(true)}>Preview CV</Button>
+          {coverLetterHref && !busy && showReviewed && description.trim() ? <Button type="button" variant="secondary" asChild><a href={coverLetterHref}>Generate cover letter</a></Button> : <Button ref={letterButton} type="button" variant="secondary" disabled={!!busy || !showReviewed || !description.trim()} onClick={() => setLetterOpen(true)}>Generate cover letter</Button>}
+          {(!showReviewed || !description.trim()) && <p className="text-sm text-neutral-600">{!showReviewed ? 'Save and review this draft before generating a cover letter.' : 'Save a job description before generating a cover letter.'}</p>}
           {saved && <Button type="button" variant="secondary" disabled={!!busy || loadingHistory} onClick={() => {
             if (!window.confirm(dirty ? 'Delete this saved draft and discard your unsaved changes?' : 'Delete this saved draft?')) return;
             void perform('Deleting draft…', async () => {
               await deleteTailoredDraft(saved.id);
+              if (history?.length === 1 && history[0].id === saved.id) onDraftsEmpty?.();
               setHistory(items => (items ?? []).filter(item => item.id !== saved.id));
               setEditor(null);
               setNotice('Draft deleted. The original CV is unchanged.');
@@ -594,18 +602,23 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange }: Props) {
           }}>Delete draft</Button>}
         </div>
       </fieldset>}
+      <CvPreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} title="Tailored CV preview" text={previewText} returnFocusRef={previewButton} pdf={saved && showReviewed ? { load: () => exportTailoredDraft(saved.id, saved.revision) } : { unavailableReason: 'Save and review this draft before downloading.' }} />
+      {saved && sourceText && <CoverLetterDialog key={`${saved.id}:${saved.revision}`} open={letterOpen} onOpenChange={setLetterOpen} sourceCv={sourceText} tailoredCv={previewText} job={description} returnFocusRef={letterButton} />}
 
       <section>
         <h3 className="mb-2 font-semibold">Draft history</h3>
         {historyError && <div role="alert"><p>{historyError}</p><Button type="button" variant="secondary" disabled={!!busy} onClick={() => { setHistory(null); setHistoryError(''); setHistoryAttempt(value => value + 1); }}>Retry loading draft history</Button></div>}
         {loadingHistory && <p role="status">Loading draft history…</p>}
         {history?.length === 0 && !historyError && <p>No saved drafts for this job.</p>}
+        {attachedDraft && history && !history.some(draft => draft.id === attachedDraft.draftId) && <p className="text-sm text-neutral-600">The attached draft is no longer in this history. The application’s saved CV snapshot remains available in Application Detail.</p>}
         {!!history?.length && <ul className="item-list">{history.map(draft => <li className="imported-artifact" key={draft.id}>
           <div className="imported-artifact-meta">
             <time dateTime={draft.createdAt}>{new Date(draft.createdAt).toLocaleString()}</time>
             <span className="pill">{draft.reviewedAt ? 'Reviewed' : 'Needs review'}</span>
+            {attachedDraft?.draftId === draft.id && <span className="pill">Used by this application</span>}
             <span>{draft.model}</span>
           </div>
+          {attachedDraft?.draftId === draft.id && attachedDraft.revision !== draft.revision && <p className="text-sm text-neutral-600">This draft has changed since it was attached. The application keeps its original snapshot.</p>}
           <div><Button type="button" variant="secondary" aria-current={saved?.id === draft.id ? 'true' : undefined} disabled={!!busy} onClick={() => openDraft(draft.id)}>Open draft</Button></div>
         </li>)}</ul>}
       </section>

@@ -31,7 +31,7 @@ Lokr aims to make that workflow easier while keeping you in control:
 | **Dashboard** | Implemented: application counts, recent activity, and outstanding next actions. |
 | **AI Settings** | Implemented: browser-local BYOK for OpenAI, OpenRouter, 9Router, and custom OpenAI-compatible endpoints. |
 | **CV Enrichment** | Incomplete: requests can be queued, but the active worker does not process them. Local CLI results can be imported manually for review. |
-| **Cover Letter** | Sample UI only; no AI generation is connected. |
+| **Cover Letter** | Implemented: generate an editable, unsaved letter from a reviewed tailored CV after explicit provider consent. |
 
 > **Important:** Resume-match ratings are explainable **heuristics**, not official applicant tracking system (ATS) scores or promises of interview success. Lokr must not invent qualifications, experience, or achievements when tailoring a resume.
 
@@ -49,7 +49,10 @@ flowchart LR
 
 To tailor a CV, open a saved job and choose **Tailored CV**. Choose a reviewed CV version and consent to send its text and the job description directly to the selected provider from your browser. You can select requirements from a match and edit them to describe your own experience; explicitly confirm that every selected point is true before generating. These are user-asserted facts, not source CV quotes. Claims without CV evidence remain unverified and require review before export. The provider identifies sections and experience entries; Lokr checks the structure, source quotes and experience dates before creating a draft. A response that fails validation must be generated again. Hide a draft block to omit it from preview and PDF while retaining it for later; showing it again requires saving and reviewing the updated draft. To regenerate a block, choose a direction, consent to send the disclosed data to your AI provider, then review and apply or discard the suggestion. AI suggestions can be inaccurate and do not replace the original CV. Edit a skills list together and inspect the supporting quotes for its items. Review every claim before downloading a PDF. Saving or exporting a draft never changes your original CV. Existing saved drafts remain available.
 
-When creating an application, choose a source CV version or a saved tailored draft for the selected job. Lokr records a snapshot of the selected draft, so later edits or deletion do not change the application. Unreviewed drafts are identified; review is still required before PDF export. Interview preparation currently uses the source CV version.
+When creating an application, choose a source CV version or a saved tailored draft for the selected job. Lokr records a snapshot of the selected draft, so later edits or deletion do not change the application. The application’s tailored CV history marks its attached draft and notes when that draft has changed or been deleted. Unreviewed drafts are identified; review is still required before PDF export. Interview preparation currently uses the source CV version.
+From an application’s detail page, open **Tailored CV** to select requirements from its saved source-CV match and use them as draft priorities. The application detail also shows the match as a read-only reference. Selections stay in the current page session; choose the same reviewed source version and confirm the points before generation. Open **Cover letter** to generate a letter from a reviewed draft. Editing or deleting a draft does not change the snapshot already attached to the application.
+
+Manage saved drafts, including those linked to archived jobs, from **My CVs → Manage tailored CVs**. A reviewed tailored CV can also generate a cover letter after consent; review every claim and copy or download the letter before closing because Lokr does not save it.
 
 ## AI Integrations
 

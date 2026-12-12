@@ -74,9 +74,12 @@ describe('applications API', () => {
     expect(repository.update).not.toHaveBeenCalled();
   });
   it('returns owned detail and updates, hiding missing or foreign applications', async () => {
-    repository.get.mockResolvedValueOnce({ ...application, events: [] }).mockResolvedValueOnce(null);
+    const savedDetail = { ...application, job: { ...application.job, description: 'Build TypeScript services.' }, match: { score: 100, completedAt: application.updatedAt, result: { criteria: [{ requirement: 'TypeScript', status: 'supported', evidence: 'Built TypeScript services' }] } }, events: [] };
+    repository.get.mockResolvedValueOnce(savedDetail).mockResolvedValueOnce(null);
     repository.update.mockResolvedValueOnce({ ...application, status: 'applied' }).mockResolvedValueOnce(null);
-    expect(await (await detail(request('GET'), context)).json()).toEqual({ ...application, events: [] });
+    const response = await detail(request('GET'), context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(savedDetail);
     expect(repository.get).toHaveBeenCalledWith('owner-1', application.id);
     expect((await detail(request('GET'), context)).status).toBe(404);
     expect((await PATCH(request('PATCH', { status: 'applied', note: ' contacted ' }), context)).status).toBe(200);

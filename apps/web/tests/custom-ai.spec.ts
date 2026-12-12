@@ -128,21 +128,36 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
     await page.screenshot({ path: 'test-results/tailoring-focus-synthetic.png', fullPage: true });
   }
   await page.getByRole('button', { name: 'Create tailored draft' }).click();
+  await expect(page.getByRole('button', { name: 'Generate draft' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Generate draft' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toContainText('Choose a source CV.');
+  expect(providerCalls).toBe(0);
+  if (!live && provider === 'custom') {
+    const requirements = await page.getByText('Selected job requirements', { exact: false }).boundingBox();
+    const source = await page.getByRole('combobox', { name: /Source CV/ }).boundingBox();
+    expect(requirements!.y).toBeLessThan(source!.y);
+    await page.getByRole('button', { name: 'Generate draft' }).locator('..').locator('..').screenshot({ path: 'test-results/tailoring-form-validation-synthetic.png' });
+  }
   await page.getByRole('combobox', { name: /Source CV/ }).selectOption(resumeId);
   if (!live && provider === 'custom') {
     await page.getByRole('combobox', { name: /Reviewed version/ }).selectOption(otherVersion.id);
-    await expect(page.getByRole('alert').filter({ hasText: 'same reviewed CV version' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+    await expect(page.getByText('Choose the same reviewed CV version used for these matches, and remove requirements no longer present in this job description.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Generate draft' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toContainText('Choose the same reviewed CV version');
+    expect(providerCalls).toBe(0);
     await page.getByRole('combobox', { name: /Reviewed version/ }).selectOption(versionId);
   }
   await page.getByRole('combobox', { name: /Reviewed version/ }).selectOption(versionId);
   await expect(page.getByText(new RegExp(baseURL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeVisible();
   await expect(page.getByText(new RegExp(model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Generate draft' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toContainText('Agree to send the disclosed data');
   expect(providerCalls).toBe(0);
   await page.getByRole('checkbox', { name: /I agree to send this CV text/ }).check();
   if (!live && provider === 'custom') {
-    await expect(page.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Generate draft' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toContainText('Confirm that all selected tailoring points are true.');
+    expect(providerCalls).toBe(0);
     await page.getByRole('checkbox', { name: /I confirm these tailoring points are true/ }).check();
     await expect(page.getByRole('button', { name: 'Generate draft' })).toBeEnabled();
   }
@@ -156,7 +171,9 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
     await point.fill('');
     await expect(page.getByRole('alert').filter({ hasText: 'cannot be blank' })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: /I agree to send this CV text/ })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Generate draft' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Generate draft' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toContainText('Enter a tailoring point for every selected requirement.');
+    expect(providerCalls).toBe(0);
     await point.fill('Built TypeScript backend services');
     await page.getByRole('button', { name: 'Reset to original' }).click();
     await expect(point).toHaveValue('build TypeScript services');
@@ -285,7 +302,9 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
       expect(aligned).toBe(true);
     }
     await expect(page.getByRole('group', { name: 'Work Experience' })).toContainText('2021 – 2026');
-    await expect(page.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Preview CV' }).click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.screenshot({ path: 'test-results/tailored-blocks-synthetic.png', fullPage: true });
     const completeDraft = savedDraft;
     savedDraft = { ...savedDraft, blocks: savedBody.blocks.map((block: { text: string; structure?: { blockKind: string; itemEvidence?: (string | null)[] } }) =>

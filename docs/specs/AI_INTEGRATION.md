@@ -38,6 +38,8 @@ LLM may suggest rewrites and ordering **without adding unverified claims**. Ever
 
 The browser sends the reviewed CV text and saved job description directly to the selected provider only after disclosure and explicit consent. Each draft block may cite an exact excerpt of the reviewed CV. An excerpt is not proof that a rewrite is accurate. Blocks without evidence and owner edits require confirmation; the saved draft cannot be exported until the owner reviews the exact saved revision. The source CV is never modified.
 
+Reviewed tailored drafts can also be used to generate an editable cover-letter draft. After explicit consent, the browser sends the reviewed source snapshot, visible tailored text, saved job description and optional writing approach directly to the selected provider. The letter is not saved in Lokr; users must review its claims and copy or download it before closing.
+
 ## Interview preparation
 Return staged questions with question text, rationale, key talking points, and suggested answer structure derived from job requirements and the candidate's verified CV. Support textual practice in MVP. The Huru-style interview stepper/camera/mic is inspiration, not necessarily MVP implementation.
 

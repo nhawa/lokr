@@ -9,13 +9,20 @@ const isTestDatabase = (() => { try { return Boolean(url && new URL(url).pathnam
 const schema = `lokr_applications_test_${randomUUID().replaceAll('-', '')}`;
 let connection: DatabaseConnection;
 
+function connectScoped() {
+  const scopedUrl = new URL(url!);
+  scopedUrl.searchParams.set('search_path', `${schema},public`);
+  return createDatabaseConnection(scopedUrl.toString());
+}
+
 describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
   beforeAll(async () => {
     connection = createDatabaseConnection(url!);
     await connection.sql.unsafe(`CREATE SCHEMA "${schema}"`);
-    await connection.sql.unsafe(`SET search_path TO "${schema}", public`);
+    await connection.close();
+    connection = connectScoped();
     await applyMigrations(connection);
-    await connection.sql`INSERT INTO jobs (id, owner_id, title, company_name) VALUES ('job-00000001', 'owner-a', 'Engineer', 'Example'), ('job-00000002', 'owner-b', 'Other', 'Other')`;
+    await connection.sql`INSERT INTO jobs (id, owner_id, title, company_name, description) VALUES ('job-00000001', 'owner-a', 'Engineer', 'Example', 'Build things'), ('job-00000002', 'owner-b', 'Other', 'Other', '')`;
     await connection.sql`INSERT INTO resumes (id, owner_id, label) VALUES ('resume-000001', 'owner-a', 'Synthetic CV'), ('resume-000002', 'owner-b', 'Other CV')`;
     await connection.sql`INSERT INTO resume_versions (id, resume_id, version, extraction_status, review_status, revision) VALUES ('version-000001', 'resume-000001', 1, 'queued', 'not_ready', 'rev-00000001'), ('version-000002', 'resume-000002', 1, 'queued', 'not_ready', 'rev-00000002')`;
   });
@@ -34,12 +41,24 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     await repository.update('owner-a', 'application-0001', { status: 'applied', note: 'Sent application' });
     await repository.update('owner-a', 'application-0001', { status: 'applied' });
     await connection.sql`UPDATE jobs SET archived_at = now() WHERE id = 'job-00000001'`;
+    const result = { criteria: [{ requirement: 'Build things', status: 'not_found', evidence: '' }] };
+    const json = JSON.stringify(result);
+    await connection.sql`
+      INSERT INTO ai_match_tasks (id, owner_id, job_id, resume_id, resume_version_id, model, status, score, result, created_at, completed_at)
+      VALUES
+        ('match-older', 'owner-a', 'job-00000001', 'resume-000001', 'version-000001', 'synthetic', 'completed', 100, ${json}::jsonb, '2026-01-01T00:00Z', '2026-01-01T00:00Z'),
+        ('match-current', 'owner-a', 'job-00000001', 'resume-000001', 'version-000001', 'synthetic', 'completed', 0, ${json}::jsonb, '2026-01-02T00:00Z', '2026-01-02T00:00Z'),
+        ('match-other-version', 'owner-a', 'job-00000001', 'resume-000002', 'version-000002', 'synthetic', 'completed', 75, ${json}::jsonb, '2026-01-03T00:00Z', '2026-01-03T00:00Z'),
+        ('match-other-job', 'owner-a', 'job-00000002', 'resume-000001', 'version-000001', 'synthetic', 'completed', 75, ${json}::jsonb, '2026-01-03T00:00Z', '2026-01-03T00:00Z'),
+        ('match-other-owner', 'owner-b', 'job-00000001', 'resume-000001', 'version-000001', 'synthetic', 'completed', 75, ${json}::jsonb, '2026-01-03T00:00Z', '2026-01-03T00:00Z'),
+        ('match-pending', 'owner-a', 'job-00000001', 'resume-000001', 'version-000001', 'synthetic', 'pending', NULL, NULL, '2026-01-03T00:00Z', NULL)`;
     expect(await repository.create('owner-a', 'application-bad3', input)).toBeNull();
     await connection.close();
-    connection = createDatabaseConnection(url!);
-    await connection.sql.unsafe(`SET search_path TO "${schema}", public`);
+    connection = connectScoped();
     const reopened = new ApplicationRepository(connection.db);
     const detail = await reopened.get('owner-a', 'application-0001');
+    expect(detail?.job.description).toBe('Build things');
+    expect(detail?.match).toEqual({ score: 0, result, completedAt: '2026-01-02T00:00:00.000Z' });
     expect(detail?.status).toBe('applied');
     expect(detail?.events.map(({ type, oldStatus, newStatus, note }) => ({ type, oldStatus, newStatus, note }))).toEqual([
       { type: 'created', oldStatus: null, newStatus: 'saved', note: null },
@@ -62,9 +81,8 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     }
   });
   it('serializes concurrent status changes into a continuous history', async () => {
-    const other = createDatabaseConnection(url!);
+    const other = connectScoped();
     try {
-      await other.sql.unsafe(`SET search_path TO "${schema}", public`);
       await Promise.all([
         new ApplicationRepository(connection.db).update('owner-a', 'application-0001', { status: 'screening' }),
         new ApplicationRepository(other.db).update('owner-a', 'application-0001', { status: 'interview' }),
@@ -101,8 +119,7 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     expect(result.activity.every((event) => event.applicationId === 'application-0002')).toBe(true);
     expect((await repository.dashboard('owner-b')).tasks.map((task) => task.text)).toEqual(['Private']);
     await connection.close();
-    connection = createDatabaseConnection(url!);
-    await connection.sql.unsafe(`SET search_path TO "${schema}", public`);
+    connection = connectScoped();
     const reopened = new ApplicationRepository(connection.db);
     expect((await reopened.get('owner-a', 'application-0002'))?.nextAction).toEqual({ text: 'Dated', dueAt: '2026-02-01T12:00:00.000Z' });
     await reopened.update('owner-a', 'application-0002', { nextAction: { text: 'Revised', dueAt: null } });
