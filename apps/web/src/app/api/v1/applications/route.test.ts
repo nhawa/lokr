@@ -74,7 +74,7 @@ describe('applications API', () => {
     expect(repository.update).not.toHaveBeenCalled();
   });
   it('returns owned detail and updates, hiding missing or foreign applications', async () => {
-    const savedDetail = { ...application, job: { ...application.job, description: 'Build TypeScript services.' }, match: { score: 100, completedAt: application.updatedAt, result: { criteria: [{ requirement: 'TypeScript', status: 'supported', evidence: 'Built TypeScript services' }] } }, events: [] };
+    const savedDetail = { ...application, job: { ...application.job, description: 'Build TypeScript services.', sourceUrl: 'https://example.com/jobs/engineer' }, match: { score: 100, completedAt: application.updatedAt, result: { criteria: [{ requirement: 'TypeScript', status: 'supported', evidence: 'Built TypeScript services' }] } }, events: [] };
     repository.get.mockResolvedValueOnce(savedDetail).mockResolvedValueOnce(null);
     repository.update.mockResolvedValueOnce({ ...application, status: 'applied' }).mockResolvedValueOnce(null);
     const response = await detail(request('GET'), context);

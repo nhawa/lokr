@@ -39,12 +39,12 @@ export class ApplicationRepository {
   }
 
   async get(ownerId: string, id: string) {
-    const [row] = await this.database.select({ ...fields, jobDescription: jobs.description }).from(applications)
+    const [row] = await this.database.select({ ...fields, jobDescription: jobs.description, jobSourceUrl: jobs.sourceUrl }).from(applications)
       .innerJoin(jobs, eq(applications.jobId, jobs.id))
       .innerJoin(resumeVersions, eq(applications.resumeVersionId, resumeVersions.id)).innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id))
       .where(and(eq(applications.ownerId, ownerId), eq(applications.id, id)));
     if (!row) return null;
-    const { jobDescription, ...record } = row;
+    const { jobDescription, jobSourceUrl, ...record } = row;
     const [events, [match]] = await Promise.all([
       this.database.select({ id: applicationEvents.id, type: applicationEvents.type, oldStatus: applicationEvents.oldStatus, newStatus: applicationEvents.newStatus, note: applicationEvents.note, createdAt: applicationEvents.createdAt })
         .from(applicationEvents).where(eq(applicationEvents.applicationId, id)).orderBy(asc(applicationEvents.createdAt), asc(applicationEvents.id)),
@@ -52,7 +52,7 @@ export class ApplicationRepository {
         .where(and(eq(aiMatchTasks.ownerId, ownerId), eq(aiMatchTasks.jobId, row.jobId), eq(aiMatchTasks.resumeVersionId, row.resumeVersionId), eq(aiMatchTasks.status, 'completed'), isNotNull(aiMatchTasks.result)))
         .orderBy(desc(aiMatchTasks.createdAt), desc(aiMatchTasks.id)).limit(1),
     ]);
-    return { ...serialize(record), job: { ...record.job, description: jobDescription },
+    return { ...serialize(record), job: { ...record.job, description: jobDescription, sourceUrl: jobSourceUrl },
       match: match ? { ...match, completedAt: match.completedAt?.toISOString() ?? null } : null,
       events: events.map(event => ({ ...event, createdAt: event.createdAt.toISOString() })),
     };

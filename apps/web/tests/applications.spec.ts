@@ -9,7 +9,7 @@ test('shows the saved source CV verdict and keeps the role summary without a mat
   const application = {
     id: 'application-fit', jobId: 'job-synthetic', resumeVersionId: 'version-synthetic', status: 'saved', nextAction: null,
     createdAt: timestamp, updatedAt: timestamp, events: [],
-    job: { title: 'Backend Engineer', company: 'Example Labs', description: 'Build payment integrations and maintain reliable backend services.' },
+    job: { title: 'Backend Engineer', company: 'Example Labs', description: 'Build payment integrations and maintain reliable backend services.', sourceUrl: 'https://example.com/jobs/backend' },
     resume: { label: 'Synthetic CV', version: 2 },
     tailoredCv: { draftId: 'draft-synthetic', revision: 'revision-synthetic', reviewedAt: null, text: 'Synthetic CV' },
   };
@@ -17,15 +17,26 @@ test('shows the saved source CV verdict and keeps the role summary without a mat
     { requirement: 'Ledger reconciliation', status: 'not_found', evidence: '' },
     { requirement: 'Java and GraphQL', status: 'partial', evidence: 'Built Java services' },
     { requirement: 'Payment integrations', status: 'supported', evidence: 'Integrated two payment providers' },
-    { requirement: 'Work eligibility', status: 'unclear', evidence: '' },
+    { requirement: 'Work eligibility', status: 'unclear', evidence: '', evidenceIssue: 'unverified_provider_quote' },
   ];
   let match: { score: number | null; completedAt: string; result: { criteria: typeof criteria } } | null = { score: 50, completedAt: timestamp, result: { criteria } };
   await page.route('**/api/v1/applications/application-fit', route => route.fulfill({ json: { ...application, match } }));
   await page.route('**/api/v1/tailored-cvs**', route => route.fulfill({ json: { data: [] } }));
+  await page.route('https://example.com/jobs/backend', route => route.fulfill({ body: 'Synthetic job posting', contentType: 'text/plain' }));
   await page.goto('/#/applications/application-fit');
+  const jobLink = page.getByRole('link', { name: 'Open job posting' });
+  await expect(jobLink).toHaveAttribute('href', 'https://example.com/jobs/backend');
+  await expect(jobLink).toHaveAttribute('target', '_blank');
+  await expect(jobLink).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.getByRole('region', { name: 'Application details' }).screenshot({ path: 'test-results/application-job-link-synthetic.png' });
+  const [posting] = await Promise.all([page.waitForEvent('popup'), jobLink.click()]);
+  await expect(posting).toHaveURL('https://example.com/jobs/backend');
+  await posting.close();
   const fit = page.getByRole('region', { name: 'Application fit' });
   await expect(fit.getByText('2.5/5')).toBeVisible();
   await expect(fit.getByText('Not an assessment of the tailored CV', { exact: false })).toBeVisible();
+  await expect(fit).toContainText('3 of 4 criteria included in the score');
+  await expect(fit).toContainText('could not be verified against the CV');
   await expect(fit.getByRole('heading', { name: 'What would change this score' })).toBeVisible();
   await expect(fit.getByRole('button')).toHaveCount(0);
   await page.getByRole('link', { name: 'Tailored CV', exact: true }).click();
@@ -52,9 +63,11 @@ test('shows the saved source CV verdict and keeps the role summary without a mat
   await page.getByRole('link', { name: 'Tailored CV', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Tailoring match requirements' }).getByText('Work eligibility')).toBeVisible();
   await page.getByRole('link', { name: 'Back to application' }).click();
+  application.job.sourceUrl = '';
   match = null;
   await page.reload();
-  await expect(fit.getByRole('link', { name: 'Open job details to run CV Match.' })).toHaveAttribute('href', '#/jobs/job-synthetic');
+  await expect(page.getByRole('link', { name: 'Open job posting' })).toHaveCount(0);
+  await expect(fit.getByRole('link', { name: 'Run CV Match for this application.' })).toHaveAttribute('href', '#/applications/application-fit/cv-match');
   await expect(fit.getByText('What would change this score')).toHaveCount(0);
   await expect(role).toBeVisible();
 });
@@ -480,4 +493,118 @@ test('sets, edits and clears an explicit next action', async ({ page }) => {
     { nextAction: { text: 'Prepare questions', dueAt: null } },
     { nextAction: null },
   ]);
+});
+
+test('selects a different reviewed CV for application CV Match and returns to the application', async ({ page }) => {
+  const timestamp = '2026-01-01T00:00:00.000Z';
+  const application = {
+    id: 'application-match', jobId: 'job-match', resumeVersionId: 'version-source', status: 'saved', nextAction: null,
+    createdAt: timestamp, updatedAt: timestamp, events: [], match: null,
+    job: { title: 'Engineer', company: 'Example', description: 'Requires TypeScript services' },
+    resume: { label: 'Synthetic source CV', version: 1 },
+    tailoredCv: { draftId: 'draft-match', revision: 'revision-match', reviewedAt: timestamp, text: 'Different attached tailored CV.' },
+  };
+  const version = { id: 'version-source', resumeId: 'resume-source', version: 1, extractionStatus: 'ready', reviewStatus: 'reviewed', document: { filename: 'source.pdf' }, content: { source: 'owner_edit', editedText: 'Built TypeScript services' } };
+  const otherVersion = { ...version, id: 'version-other', version: 2, document: { filename: 'other.pdf' } };
+  const alternate = { ...version, id: 'version-alternate', resumeId: 'resume-alternate', document: { filename: 'alternate.pdf' }, content: { source: 'owner_edit', editedText: 'Built TypeScript services in another role' } };
+  const criteria = [{ requirement: 'TypeScript services', status: 'supported', evidence: 'Built TypeScript services' }];
+  const saved = { id: 'match-source', jobId: application.jobId, resumeId: version.resumeId, resumeVersionId: version.id, jobTitle: 'Engineer', jobCompany: 'Example', resumeLabel: 'Synthetic source CV', resumeVersion: 1, model: 'test-model', status: 'completed', score: 75, result: { criteria }, failureCode: null, createdAt: timestamp, completedAt: timestamp, failedAt: null };
+  const unrelated = { ...saved, id: 'match-other', resumeVersionId: otherVersion.id, resumeVersion: 2, score: 25 };
+  let task = { ...saved, id: 'match-new', resumeId: alternate.resumeId, resumeVersionId: alternate.id, resumeLabel: 'Alternate CV', status: 'pending', score: null as number | null, result: null as { criteria: typeof criteria } | null };
+  let providerCalls = 0;
+  let created = false;
+  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await page.route('**/api/v1/applications/application-match', route => route.fulfill({ json: application }));
+  await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [{ id: version.resumeId, label: 'Synthetic source CV' }, { id: alternate.resumeId, label: 'Alternate CV' }], page: { nextCursor: null } } }));
+  await page.route('**/api/v1/resumes/resume-source/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [version, otherVersion] } : version }));
+  await page.route('**/api/v1/resumes/resume-alternate/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [alternate] } : alternate }));
+  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ model: 'test-model', isDefault: true }] } }));
+  await page.route('**/api/v1/ai-match-tasks**', route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      expect(request.postDataJSON()).toEqual({ jobId: application.jobId, resumeId: alternate.resumeId, resumeVersionId: alternate.id, model: 'test-model', consent: true });
+      created = true;
+      return route.fulfill({ status: 201, json: task });
+    }
+    if (request.method() === 'PATCH') {
+      expect(request.postDataJSON()).toEqual({ result: { criteria } });
+      task = { ...task, status: 'completed', score: 100, result: { criteria } };
+      return route.fulfill({ json: task });
+    }
+    return route.fulfill({ json: { data: created ? [task, saved, unrelated] : [saved, unrelated] } });
+  });
+  await page.route('https://api.openai.com/v1/chat/completions', route => {
+    providerCalls++;
+    const body = JSON.stringify(route.request().postDataJSON());
+    expect(body).toContain('Built TypeScript services in another role');
+    expect(body).not.toContain('Different attached tailored CV.');
+    return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ criteria }) } }] } });
+  });
+  await page.goto('/#/applications/application-match');
+  await expect(page.getByRole('region', { name: 'Application details' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/application-cv-match-detail-synthetic.png', fullPage: true });
+  await page.getByRole('link', { name: 'CV Match analysis', exact: true }).click();
+  await expect(page).toHaveURL(/\/applications\/application-match\/cv-match$/);
+  await expect(page.getByRole('heading', { name: 'CV Match analysis', level: 1 })).toBeVisible();
+  await expect(page.getByText(/Choosing another CV does not change/)).toBeVisible();
+  const history = page.getByRole('region', { name: 'Match history' });
+  await expect(history).toContainText('75%');
+  await expect(history).toContainText('25%');
+  await history.getByText('Match details').first().click();
+  await expect(history.getByText('Built TypeScript services', { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /tailoring focus/i })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Prepare match' }).click();
+  await expect(page.getByRole('combobox', { name: 'Source CV' })).toHaveValue(version.resumeId);
+  await expect(page.getByRole('combobox', { name: 'Reviewed version' })).toHaveValue(version.id);
+  await expect(page.getByRole('combobox', { name: 'Source CV' })).toBeEnabled();
+  await expect(page.getByRole('combobox', { name: 'Reviewed version' })).toBeEnabled();
+  await page.getByLabel(/I consent/).check();
+  await page.getByRole('combobox', { name: 'Reviewed version' }).selectOption(otherVersion.id);
+  await expect(page.getByLabel(/I consent/)).not.toBeChecked();
+  await page.getByLabel(/I consent/).check();
+  await page.getByRole('combobox', { name: 'Source CV' }).selectOption(alternate.resumeId);
+  await expect(page.getByLabel(/I consent/)).not.toBeChecked();
+  await page.getByRole('combobox', { name: 'Reviewed version' }).selectOption(alternate.id);
+  await expect(page.getByRole('button', { name: 'Send and analyze' })).toBeDisabled();
+  expect(providerCalls).toBe(0);
+  expect(created).toBe(false);
+  await page.getByLabel(/I consent/).check();
+  await page.getByRole('button', { name: 'Send and analyze' }).click();
+  await expect(page.getByRole('region', { name: 'Match result' })).toContainText('100%');
+  await expect(history).toContainText('100%');
+  await expect(history).toContainText('Alternate CV');
+  await expect(page.getByRole('button', { name: /tailoring focus/i })).toHaveCount(0);
+  expect(providerCalls).toBe(1);
+  await page.screenshot({ path: 'test-results/application-cv-match-analysis-synthetic.png', fullPage: true });
+  await page.getByRole('link', { name: 'Back to application' }).click();
+  await expect(page).toHaveURL(/\/applications\/application-match$/);
+  await expect(page.getByRole('heading', { name: 'Application detail' })).toBeVisible();
+});
+
+for (const state of ['missing', 'unreviewed'] as const) test(`application CV Match permits another reviewed CV when the source is ${state}`, async ({ page }) => {
+  const timestamp = '2026-01-01T00:00:00.000Z';
+  const application = { id: 'application-unavailable', jobId: 'job-match', resumeVersionId: 'version-source', status: 'saved', nextAction: null, createdAt: timestamp, updatedAt: timestamp, events: [], match: null, job: { title: 'Engineer', company: 'Example', description: 'Requires TypeScript services' }, resume: { label: 'Synthetic source CV', version: 1 }, tailoredCv: null };
+  const version = { id: 'version-source', resumeId: 'resume-source', version: 1, extractionStatus: 'ready', reviewStatus: 'unreviewed', document: { filename: 'source.pdf' }, content: { source: 'owner_edit', editedText: 'Built TypeScript services' } };
+  const alternate = { ...version, id: 'version-alternate', resumeId: 'resume-alternate', reviewStatus: 'reviewed' };
+  let providerCalls = 0;
+  let taskCalls = 0;
+  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await page.route('**/api/v1/applications/application-unavailable', route => route.fulfill({ json: application }));
+  await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [...(state === 'missing' ? [] : [{ id: version.resumeId, label: 'Synthetic source CV' }]), { id: alternate.resumeId, label: 'Alternate CV' }], page: { nextCursor: null } } }));
+  await page.route('**/api/v1/resumes/resume-source/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [version] } : version }));
+  await page.route('**/api/v1/resumes/resume-alternate/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [alternate] } : alternate }));
+  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ model: 'test-model', isDefault: true }] } }));
+  await page.route('**/api/v1/ai-match-tasks**', route => {
+    if (route.request().method() !== 'GET') taskCalls++;
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.route('https://api.openai.com/v1/chat/completions', route => { providerCalls++; return route.abort(); });
+  await page.goto('/#/applications/application-unavailable');
+  await page.getByRole('link', { name: 'CV Match analysis', exact: true }).click();
+  await page.getByRole('button', { name: 'Prepare match' }).click();
+  await page.getByRole('combobox', { name: 'Source CV' }).selectOption(alternate.resumeId);
+  await page.getByRole('combobox', { name: 'Reviewed version' }).selectOption(alternate.id);
+  await expect(page.getByRole('button', { name: 'Send and analyze' })).toBeDisabled();
+  expect(taskCalls).toBe(0);
+  expect(providerCalls).toBe(0);
 });

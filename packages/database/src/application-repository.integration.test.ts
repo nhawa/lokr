@@ -22,7 +22,7 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     await connection.close();
     connection = connectScoped();
     await applyMigrations(connection);
-    await connection.sql`INSERT INTO jobs (id, owner_id, title, company_name, description) VALUES ('job-00000001', 'owner-a', 'Engineer', 'Example', 'Build things'), ('job-00000002', 'owner-b', 'Other', 'Other', '')`;
+    await connection.sql`INSERT INTO jobs (id, owner_id, title, company_name, description, source_url) VALUES ('job-00000001', 'owner-a', 'Engineer', 'Example', 'Build things', 'https://example.com/jobs/engineer'), ('job-00000002', 'owner-b', 'Other', 'Other', '', '')`;
     await connection.sql`INSERT INTO resumes (id, owner_id, label) VALUES ('resume-000001', 'owner-a', 'Synthetic CV'), ('resume-000002', 'owner-b', 'Other CV')`;
     await connection.sql`INSERT INTO resume_versions (id, resume_id, version, extraction_status, review_status, revision) VALUES ('version-000001', 'resume-000001', 1, 'queued', 'not_ready', 'rev-00000001'), ('version-000002', 'resume-000002', 1, 'queued', 'not_ready', 'rev-00000002')`;
   });
@@ -58,6 +58,7 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     const reopened = new ApplicationRepository(connection.db);
     const detail = await reopened.get('owner-a', 'application-0001');
     expect(detail?.job.description).toBe('Build things');
+    expect(detail?.job.sourceUrl).toBe('https://example.com/jobs/engineer');
     expect(detail?.match).toEqual({ score: 0, result, completedAt: '2026-01-02T00:00:00.000Z' });
     expect(detail?.status).toBe('applied');
     expect(detail?.events.map(({ type, oldStatus, newStatus, note }) => ({ type, oldStatus, newStatus, note }))).toEqual([

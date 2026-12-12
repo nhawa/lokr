@@ -23,6 +23,21 @@ describe('matching', () => {
       [],
     ]) expect(() => validateMatch({ criteria }, job, resume)).toThrow();
   });
+  it('resolves formatting-only differences to exact CV excerpts without accepting changed facts', () => {
+    const source = 'Strong in **RabbitMQ, AWS** and **9+ years** of work.\nBuilt  TypeScript\nservices.';
+    const result = validateMatch({ criteria: [
+      { requirement: 'TypeScript', status: 'supported', evidence: '**RabbitMQ**' },
+      { requirement: 'SQL', status: 'partial', evidence: '9+ years' },
+      { requirement: 'Requires', status: 'supported', evidence: 'Built TypeScript services.' },
+    ] }, job, source);
+    expect(result.criteria.map(item => item.evidence)).toEqual(['RabbitMQ', '9+ years', 'Built  TypeScript\nservices.']);
+    expect(result.criteria.every(item => source.includes(item.evidence))).toBe(true);
+    for (const evidence of ['**', '10+ years', 'BuiltTypeScript services.', 'RabbitMQ, Azure']) {
+      expect(() => validateMatch({ criteria: [{ ...supported, evidence }] }, job, source)).toThrow();
+    }
+    expect(validateMatch({ criteria: [{ ...supported, evidence: 'first last' }] }, job, 'first **  last').criteria[0].evidence).toBe('first **  last');
+    expect(() => validateMatch({ criteria: [{ ...supported, evidence: 'first last' }] }, job, `first${' '.repeat(1000)}last`)).toThrow();
+  });
   it('sends only directly to OpenAI and validates its structured response', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [supported] }) } }] }));
     vi.stubGlobal('fetch', fetchMock);
@@ -44,13 +59,23 @@ describe('matching', () => {
     expect(body.messages[0].content).toContain('Return a JSON object');
     expect(body.messages[0].content).toContain(JSON.stringify(schema));
     fetchMock.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [{ ...supported, evidence: 'invented' }] }) } }] }));
-    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume, responseFormat: 'json_object' })).rejects.toThrow('ungrounded');
+    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume, responseFormat: 'json_object' })).resolves.toMatchObject({ score: null, criteria: [{ requirement: 'TypeScript', status: 'unclear', evidence: '', evidenceIssue: 'unverified_provider_quote' }] });
     fetchMock.mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [supported], extra: true }) } }] }));
     await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume, responseFormat: 'json_object' })).rejects.toThrow('invalid');
   });
-  it('rejects a model response that invents evidence', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [{ ...supported, evidence: 'invented' }] }) } }] })));
-    await expect(matchJob({ key: 'test-key', model: 'test-model', job, resume })).rejects.toThrow('ungrounded');
+  it('marks fabricated provider evidence unclear while keeping grounded criteria', async () => {
+    const criteria = [supported, { requirement: 'SQL', status: 'partial', evidence: 'A paraphrased database achievement' }, { requirement: 'Requires', status: 'partial', evidence: 'typescript services' }];
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria }) } }] })));
+    const result = await matchJob({ key: 'test-key', model: 'test-model', job, resume });
+    expect(result).toEqual({ score: 100, criteria: [supported, { requirement: 'SQL', status: 'unclear', evidence: '', evidenceIssue: 'unverified_provider_quote' }, { requirement: 'Requires', status: 'unclear', evidence: '', evidenceIssue: 'unverified_provider_quote' }], unverifiedEvidence: [{ requirement: 'SQL', quote: 'A paraphrased database achievement' }, { requirement: 'Requires', quote: 'typescript services' }] });
+    expect(JSON.stringify(result.criteria)).not.toContain('paraphrased');
+    expect(() => validateMatch({ criteria }, job, resume)).toThrow();
+  });
+  it('retains an empty unverified quote only for the current browser result', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: JSON.stringify({ criteria: [{ ...supported, evidence: '' }] }) } }] })));
+    const result = await matchJob({ key: 'test-key', model: 'test-model', job, resume });
+    expect(result.unverifiedEvidence).toEqual([{ requirement: 'TypeScript', quote: '' }]);
+    expect(result.criteria[0]).toMatchObject({ status: 'unclear', evidence: '' });
   });
   it('logs only safe diagnostic categories for invalid responses', async () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -62,7 +87,7 @@ describe('matching', () => {
       [envelope(JSON.stringify({ criteria: [], secret: 'private response' })), 'analysis_schema'],
       [envelope(JSON.stringify({ criteria: [{ ...supported, requirement: 'private response' }] })), 'job_quote_mismatch'],
       [envelope(JSON.stringify({ criteria: [supported, supported] })), 'duplicate_requirement'],
-      [envelope(JSON.stringify({ criteria: [{ ...supported, evidence: 'private response' }] })), 'cv_quote_mismatch'],
+      [envelope(JSON.stringify({ criteria: [{ ...supported, evidenceIssue: 'unverified_provider_quote' }] })), 'analysis_schema'],
       [envelope(JSON.stringify({ criteria: [{ ...supported, status: 'not_found' }] })), 'unexpected_cv_evidence'],
     ];
     for (const [body, reason] of cases) {

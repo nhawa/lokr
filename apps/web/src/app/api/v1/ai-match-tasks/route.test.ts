@@ -49,6 +49,28 @@ describe('AI match tasks', () => {
     expect((await PATCH(request('PATCH', { result: { criteria: [criterion] }, score: 100 }), context)).status).toBe(400);
     expect(repo.complete).toHaveBeenCalledTimes(1);
   });
+  it('stores formatting-tolerant evidence only as an exact source excerpt', async () => {
+    repo.getInput.mockResolvedValue({ jobDescription: 'Requires TypeScript', resumeText: 'Built **TypeScript, SQL** services' });
+    repo.complete.mockResolvedValue({ status: 'completed', score: 100 });
+    const response = await PATCH(request('PATCH', { result: { criteria: [{ ...criterion, evidence: '**TypeScript**' }] } }), context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'completed', score: 100 });
+    expect(repo.complete).toHaveBeenCalledWith('owner_12345678', 'task_12345678', { result: { criteria: [{ ...criterion, evidence: 'TypeScript' }] }, score: 100 });
+    expect((await PATCH(request('PATCH', { result: { criteria: [{ ...criterion, evidence: '**Python**' }] } }), context)).status).toBe(400);
+    expect(repo.complete).toHaveBeenCalledTimes(1);
+  });
+  it('accepts a disclosed unclear criterion but rejects ungrounded or falsely marked support', async () => {
+    repo.getInput.mockResolvedValue({ jobDescription: 'Requires TypeScript', resumeText: 'Built TypeScript services' });
+    repo.complete.mockResolvedValue({ status: 'completed', score: null });
+    const unclear = { requirement: 'TypeScript', status: 'unclear', evidence: '', evidenceIssue: 'unverified_provider_quote' };
+    const response = await PATCH(request('PATCH', { result: { criteria: [unclear] } }), context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'completed', score: null });
+    expect(repo.complete).toHaveBeenCalledWith('owner_12345678', 'task_12345678', { result: { criteria: [unclear] }, score: null });
+    expect((await PATCH(request('PATCH', { result: { criteria: [{ ...criterion, evidence: 'invented' }] } }), context)).status).toBe(400);
+    expect((await PATCH(request('PATCH', { result: { criteria: [{ ...criterion, evidenceIssue: 'unverified_provider_quote' }] } }), context)).status).toBe(400);
+    expect(repo.complete).toHaveBeenCalledTimes(1);
+  });
   it('only updates pending owned tasks and saves safe failure codes', async () => {
     repo.getInput.mockResolvedValue(null);
     expect((await PATCH(request('PATCH', { result: { criteria: [criterion] } }), context)).status).toBe(404);

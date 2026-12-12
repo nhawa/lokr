@@ -28,6 +28,7 @@ export async function deleteMatchTask(id: string): Promise<void> {
 }
 
 export type MatchResult = z.infer<typeof matchResultSchema> & { score: number | null };
+export type ProviderMatchResult = MatchResult & { unverifiedEvidence: { requirement: string; quote: string }[] };
 
 class MatchValidationError extends Error {
   constructor(readonly reason: MatchDiagnostic) {
@@ -35,20 +36,71 @@ class MatchValidationError extends Error {
   }
 }
 
+type NormalizedEvidenceSource = { text: string; starts: number[]; ends: number[] };
+function normalizedEvidenceSource(source: string): NormalizedEvidenceSource {
+  const chars: string[] = [];
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let i = 0; i < source.length;) {
+    if (source.startsWith('**', i)) { i += 2; continue; }
+    const start = i;
+    if (/\s/u.test(source[i])) {
+      while (i < source.length && /\s/u.test(source[i])) i++;
+      if (chars.at(-1) === ' ') { ends[ends.length - 1] = i; continue; }
+      chars.push(' ');
+    } else {
+      chars.push(source[i++]);
+    }
+    starts.push(start);
+    ends.push(i);
+  }
+  return { text: chars.join(''), starts, ends };
+}
+
+function normalizeEvidence(value: string) {
+  return value.replace(/\*\*/g, '').replace(/\s+/gu, ' ').trim();
+}
+
 export function validateMatch(value: unknown, job: string, resume: string): MatchResult {
   const result = matchResultSchema.parse(value);
   const seen = new Set<string>();
+  let normalizedResume: NormalizedEvidenceSource | undefined;
   for (const item of result.criteria) {
     if (!item.requirement.trim() || !job.includes(item.requirement)) throw new MatchValidationError('job_quote_mismatch');
     if (seen.has(item.requirement)) throw new MatchValidationError('duplicate_requirement');
     seen.add(item.requirement);
     if (item.status === 'supported' || item.status === 'partial') {
-      if (!item.evidence.trim() || !resume.includes(item.evidence)) throw new MatchValidationError('cv_quote_mismatch');
+      if (/^(?:\s|\*\*)*$/u.test(item.evidence)) throw new MatchValidationError('cv_quote_mismatch');
+      if (!resume.includes(item.evidence)) {
+        const quote = normalizeEvidence(item.evidence);
+        if (!quote) throw new MatchValidationError('cv_quote_mismatch');
+        normalizedResume ??= normalizedEvidenceSource(resume);
+        const start = normalizedResume.text.indexOf(quote);
+        if (start < 0) throw new MatchValidationError('cv_quote_mismatch');
+        const exact = resume.slice(normalizedResume.starts[start], normalizedResume.ends[start + quote.length - 1]);
+        if (!exact.trim() || exact.length > 1000) throw new MatchValidationError('cv_quote_mismatch');
+        item.evidence = exact;
+      }
     } else if (item.evidence !== '') throw new MatchValidationError('unexpected_cv_evidence');
   }
   const scored = result.criteria.filter(item => item.status !== 'unclear');
   const points = scored.reduce((sum, item) => sum + (item.status === 'supported' ? 1 : item.status === 'partial' ? 0.5 : 0), 0);
   return { ...result, score: scored.length ? Math.round(points / scored.length * 100) : null };
+}
+
+function validateProviderMatch(value: unknown, job: string, resume: string): ProviderMatchResult {
+  const analysis = matchResultSchema.parse(value);
+  const unverifiedEvidence: ProviderMatchResult['unverifiedEvidence'] = [];
+  const criteria = analysis.criteria.map(item => {
+    try {
+      return validateMatch({ criteria: [item] }, job, resume).criteria[0];
+    } catch (error) {
+      if (!(error instanceof MatchValidationError) || error.reason !== 'cv_quote_mismatch') throw error;
+      unverifiedEvidence.push({ requirement: item.requirement, quote: item.evidence });
+      return { ...item, status: 'unclear' as const, evidence: '', evidenceIssue: 'unverified_provider_quote' as const };
+    }
+  });
+  return { ...validateMatch({ criteria }, job, resume), unverifiedEvidence };
 }
 
 const outputSchema = {
@@ -59,7 +111,7 @@ const outputSchema = {
   },
 };
 
-export async function matchJob(input: { key: string; model: string; job: string; resume: string; baseURL?: string; responseFormat?: 'json_object' }): Promise<MatchResult> {
+export async function matchJob(input: { key: string; model: string; job: string; resume: string; baseURL?: string; responseFormat?: 'json_object' }): Promise<ProviderMatchResult> {
   const provider = input.baseURL ? 'AI provider' : 'OpenAI';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60_000);
@@ -107,7 +159,7 @@ export async function matchJob(input: { key: string; model: string; job: string;
       stage = 'analysis_json';
       const analysis: unknown = JSON.parse(parsed.choices[0].message.content);
       stage = 'analysis_schema';
-      return validateMatch(analysis, input.job, input.resume);
+      return validateProviderMatch(analysis, input.job, input.resume);
     } catch (error) {
       const diagnostic = error instanceof MatchValidationError ? error.reason : stage;
       console.warn('[CV match] Invalid provider response', { reason: diagnostic });

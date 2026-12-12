@@ -15,7 +15,8 @@ export const matchResultSchema = z.object({ criteria: z.array(z.object({
   requirement: z.string().min(1).max(1000),
   status: z.enum(['supported', 'partial', 'not_found', 'unclear']),
   evidence: z.string().max(1000),
-}).strict()).min(1).max(12) }).strict();
+  evidenceIssue: z.literal('unverified_provider_quote').optional(),
+}).strict().refine(item => !item.evidenceIssue || (item.status === 'unclear' && item.evidence === ''))).min(1).max(12) }).strict();
 
 export const updateMatchTaskSchema = z.union([
   z.object({ result: matchResultSchema }).strict(),

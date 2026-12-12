@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Eye, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, Eye, Plus } from 'lucide-react';
 import { listResumes, listVersions } from '../lib/resumes/client';
 import { listTailoredDrafts, type TailoredDraftSummary, type TailoringFocus } from '../lib/tailoring/client';
 import { matchResultSchema, type MatchTask } from '../lib/ai-match/contract';
@@ -12,13 +12,14 @@ import { CvPreviewDialog } from './cv-preview-dialog';
 import { exportApplicationTailoredCv } from '../lib/pdf-download';
 import { TailoredCv } from './tailored-cv';
 import { ApplicationCoverLetter } from './application-cover-letter';
+import { JobMatch } from './job-match';
 import { TailoringFocusButton, useTailoringFocusSelection } from './tailoring-focus';
 
 const statuses = ['saved', 'applied', 'screening', 'interview', 'offer', 'rejected', 'withdrawn'] as const;
 type Status = typeof statuses[number];
 type Application = { id: string; jobId: string; resumeVersionId: string; tailoredCv?: { draftId: string; revision: string; reviewedAt: string | null } | null; status: Status; createdAt: string; updatedAt: string; nextAction: { text: string; dueAt: string | null } | null; job: { title: string; company: string }; resume: { label: string; version: number } };
 type Event = { id: string; type: string; oldStatus: Status | null; newStatus: Status | null; note: string | null; createdAt: string };
-type Detail = Omit<Application, 'tailoredCv'> & { job: Application['job'] & { description: string }; match: { score: number | null; result: unknown; completedAt: string | null } | null; tailoredCv?: (NonNullable<Application['tailoredCv']> & { text: string }) | null; events: Event[] };
+type Detail = Omit<Application, 'tailoredCv'> & { job: Application['job'] & { description: string; sourceUrl: string }; match: { score: number | null; result: unknown; completedAt: string | null } | null; tailoredCv?: (NonNullable<Application['tailoredCv']> & { text: string }) | null; events: Event[] };
 type Job = { id: string; title: string; company: string };
 type Version = { id: string; label: string; version: number };
 const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
@@ -47,6 +48,7 @@ function MatchGroup({ title, hint, criteria, empty, marker, resumeVersionId, foc
       <div className="min-w-0 break-words">
         <p>{item.requirement}</p>
         {item.evidence && <p className="text-sm text-neutral-600">CV evidence: “{item.evidence}”</p>}
+        {item.evidenceIssue && <p className="text-sm text-amber-800">The AI’s evidence could not be verified against the CV. This criterion is unclear and excluded from the score.</p>}
         {selectable && item.status !== 'supported' && <div className="mt-2"><TailoringFocusButton requirement={item.requirement} resumeVersionId={resumeVersionId} focus={focus} onSelect={onSelect} /></div>}
       </div>
     </li>)}</ul> : <p className="text-sm text-neutral-500">{empty}</p>}
@@ -73,8 +75,9 @@ function ApplicationMatchSummary({ detail, focus, onFocusChange, tailoring = fal
           <Badge variant="warning">Heuristic CV match</Badge>
         </div>
         <p className="text-sm text-neutral-600">Based on source CV version {detail.resume.version}{match.completedAt && <> · <time dateTime={match.completedAt}>{new Date(match.completedAt).toLocaleDateString()}</time></>}{detail.tailoredCv && ' · Not an assessment of the tailored CV'}.</p>
+        <p className="text-sm text-neutral-600">{result.data.criteria.filter(item => item.status !== 'unclear').length} of {result.data.criteria.length} criteria included in the score.</p>
         <p className="text-sm text-neutral-600">Not an ATS score or hiring prediction. Review the quoted evidence and unknowns before deciding whether to proceed.</p>
-      </> : <p>No completed CV match for this job and source CV version. <a className="underline underline-offset-4" href={`#/jobs/${encodeURIComponent(detail.jobId)}`}>Open job details to run CV Match.</a></p>}
+      </> : <p>No completed CV match for this job and source CV version. <a className="underline underline-offset-4" href={`#/applications/${encodeURIComponent(detail.id)}/cv-match`}>Run CV Match for this application.</a></p>}
     </Card>}
     {result.success ? <Card className="grid gap-5 rounded-2xl p-5 sm:grid-cols-2 sm:p-7">
       <div className="sm:col-span-2"><h2 className="font-mono text-xs uppercase tracking-[0.22em] text-neutral-500">{tailoring ? 'CV match insights' : 'What would change this score'}</h2><p className="mt-2 text-sm text-neutral-600">Based on source CV version {detail.resume.version}. {tailoring ? 'Add requirements to Tailored CV, then edit and confirm them as truthful experience. A job requirement is not CV evidence; unsupported claims require review.' : 'Review these match insights against your source CV.'}</p>{tailoring && focusError && <p className="form-error mt-2" role="alert">{focusError}</p>}{tailoring && focus.length > 0 && <p className="mt-2 text-sm font-medium">{focus.length}/12 selected</p>}</div>
@@ -82,7 +85,7 @@ function ApplicationMatchSummary({ detail, focus, onFocusChange, tailoring = fal
       <MatchGroup title="Close calls" hint="Partly covered; compare each quote with the full requirement." criteria={grouped.partial} empty="No partial matches identified." marker="bg-amber-500" resumeVersionId={detail.resumeVersionId} focus={focus} onSelect={selectFocus} selectable={tailoring} />
       <MatchGroup title="Working for you" hint="Requirements supported by quotes from the CV." criteria={grouped.supported} empty="No supported requirements identified." marker="bg-emerald-500" resumeVersionId={detail.resumeVersionId} focus={focus} onSelect={selectFocus} selectable={tailoring} />
       <MatchGroup title="Check before you trust it" hint="Open questions the analysis could not assess." criteria={grouped.unclear} empty="No unclear requirements identified." marker="bg-sky-500" resumeVersionId={detail.resumeVersionId} focus={focus} onSelect={selectFocus} selectable={tailoring} />
-    </Card> : tailoring && <p>No completed CV match for this job and source CV version. <a className="underline underline-offset-4" href={`#/jobs/${encodeURIComponent(detail.jobId)}`}>Open job details to run CV Match.</a></p>}
+    </Card> : tailoring && <p>No completed CV match for this job and source CV version. <a className="underline underline-offset-4" href={`#/applications/${encodeURIComponent(detail.id)}/cv-match`}>Run CV Match for this application.</a></p>}
     {!tailoring && <details open className="rounded-2xl border border-neutral-200 bg-white">
       <summary className="cursor-pointer px-5 py-4"><strong>Role summary</strong> <span className="ml-2 text-neutral-500">{job.title} · {job.company}</span></summary>
       <p className="whitespace-pre-wrap break-words p-5">{job.description || 'No job description was saved.'}</p>
@@ -142,7 +145,7 @@ export function ApplicationsWorkspace({ id, jobId, page }: { id?: string; jobId?
     const controller = new AbortController();
     const timer = window.setTimeout(() => { void load(controller.signal); }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [load]);
+  }, [load, page]);
   useEffect(() => { setSelectedJob(jobId || ''); setSelectedVersion(''); setSelectedDraft(''); setNote(''); setSaveError(''); }, [id, jobId]);
   useEffect(() => {
     setDrafts([]); setDraftError('');
@@ -211,9 +214,9 @@ export function ApplicationsWorkspace({ id, jobId, page }: { id?: string; jobId?
     } catch (reason) { setSaveError(reason instanceof Error ? reason.message : 'Application could not be saved.'); }
     finally { setBusy(false); }
   };
-  if (id && id !== 'new' && (page === 'tailored-cv' || page === 'cover-letter')) return <>
-    <header className="page-heading"><div><h1>{page === 'tailored-cv' ? 'Tailored CV' : 'Cover letter'}</h1>{detail && <p className="finding">{detail.job.title} · {detail.job.company}</p>}</div><div className="heading-actions"><Button variant="secondary" asChild><a href={`#/applications/${encodeURIComponent(id)}`}><ArrowLeft size={16} />Back to application</a></Button></div></header>
-    {loading ? <p role="status">Loading application…</p> : error ? <div role="alert"><p>{error}</p><Button variant="secondary" onClick={() => void load()}>Retry</Button></div> : detail && (page === 'tailored-cv' ? <section aria-label="Tailored CV workspace" className="grid gap-3"><p className="text-sm text-neutral-600">Changes to drafts here do not change the CV snapshot attached to this application.</p><ApplicationMatchSummary detail={detail} focus={focus} onFocusChange={setFocus} tailoring /><TailoredCv jobId={detail.jobId} description={detail.job.description} focus={focus} onFocusChange={setFocus} coverLetterHref={`#/applications/${encodeURIComponent(id)}/cover-letter`} attachedDraft={detail.tailoredCv} /></section> : <ApplicationCoverLetter jobId={detail.jobId} description={detail.job.description} attachedDraftId={detail.tailoredCv?.draftId} />)}
+  if (id && id !== 'new' && (page === 'tailored-cv' || page === 'cover-letter' || page === 'cv-match')) return <>
+    <header className="page-heading"><div><h1>{page === 'tailored-cv' ? 'Tailored CV' : page === 'cover-letter' ? 'Cover letter' : 'CV Match analysis'}</h1>{detail && <p className="finding">{detail.job.title} · {detail.job.company}</p>}</div><div className="heading-actions"><Button variant="secondary" asChild><a href={`#/applications/${encodeURIComponent(id)}`}><ArrowLeft size={16} />Back to application</a></Button></div></header>
+    {loading ? <p role="status">Loading application…</p> : error ? <div role="alert"><p>{error}</p><Button variant="secondary" onClick={() => void load()}>Retry</Button></div> : detail && (page === 'tailored-cv' ? <section aria-label="Tailored CV workspace" className="grid gap-3"><p className="text-sm text-neutral-600">Changes to drafts here do not change the CV snapshot attached to this application.</p><ApplicationMatchSummary detail={detail} focus={focus} onFocusChange={setFocus} tailoring /><TailoredCv jobId={detail.jobId} description={detail.job.description} focus={focus} onFocusChange={setFocus} coverLetterHref={`#/applications/${encodeURIComponent(id)}/cover-letter`} attachedDraft={detail.tailoredCv} /></section> : page === 'cover-letter' ? <ApplicationCoverLetter jobId={detail.jobId} description={detail.job.description} attachedDraftId={detail.tailoredCv?.draftId} /> : <JobMatch jobId={detail.jobId} description={detail.job.description} focus={focus} onFocusChange={setFocus} applicationVersionId={detail.resumeVersionId} />)}
   </>;
   return <>
     <header className="page-heading"><div><h1>{id === 'new' ? 'New application' : id ? 'Application detail' : 'Applications'}</h1><p className="finding">{id === 'new' ? 'Choose a saved job and a source CV or tailored draft.' : id ? 'Track your application and its history.' : 'Your saved applications and their progress.'}</p></div><div className="heading-actions">{id ? <Button variant="secondary" asChild><a href="#/applications"><ArrowLeft size={16} />Back to applications</a></Button> : <Button asChild><a href="#/applications/new"><Plus size={16} />New application</a></Button>}</div></header>
@@ -240,7 +243,7 @@ export function ApplicationsWorkspace({ id, jobId, page }: { id?: string; jobId?
       </form></CardContent></Card> : id && detail ? <><Card role="region" aria-label="Application details"><CardHeader><CardTitle>{detail.job.title} · {detail.job.company}</CardTitle></CardHeader><CardContent className="grid gap-5">
         <div className="grid gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-3">
           <p className="min-w-0 break-words text-sm"><span className="font-medium">Attached CV:</span> {detail.resume.label} · Version {detail.resume.version}{detail.tailoredCv && <> · Tailored CV · {detail.tailoredCv.reviewedAt ? 'Reviewed' : 'Not reviewed'}</>}</p>
-          <div className="flex flex-wrap gap-2"><Button ref={previewButton} type="button" variant="secondary" size="sm" onClick={() => void previewCv()}><Eye size={16} />Preview CV</Button><Button variant="secondary" size="sm" asChild><a href={`#/applications/${encodeURIComponent(detail.id)}/tailored-cv`}>Tailored CV</a></Button><Button variant="secondary" size="sm" asChild><a href={`#/applications/${encodeURIComponent(detail.id)}/cover-letter`}>Cover letter</a></Button></div>
+          <div className="flex flex-wrap gap-2">{detail.job.sourceUrl && <Button variant="secondary" size="sm" asChild><a href={detail.job.sourceUrl} target="_blank" rel="noopener noreferrer">Open job posting <ExternalLink size={16} /></a></Button>}<Button ref={previewButton} type="button" variant="secondary" size="sm" onClick={() => void previewCv()}><Eye size={16} />Preview CV</Button><Button variant="secondary" size="sm" asChild><a href={`#/applications/${encodeURIComponent(detail.id)}/cv-match`}>CV Match analysis</a></Button><Button variant="secondary" size="sm" asChild><a href={`#/applications/${encodeURIComponent(detail.id)}/tailored-cv`}>Tailored CV</a></Button><Button variant="secondary" size="sm" asChild><a href={`#/applications/${encodeURIComponent(detail.id)}/cover-letter`}>Cover letter</a></Button></div>
           {detail.tailoredCv && <p className="text-sm text-neutral-600">Interview preparation uses the source CV, not this tailored snapshot.</p>}
         </div>
         <form className="grid gap-4" onSubmit={event => void save(event)}>

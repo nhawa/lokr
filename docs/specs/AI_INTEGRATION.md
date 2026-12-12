@@ -32,6 +32,7 @@ interface AIAdapter { healthcheck(connection: AIConnection): Promise<unknown>; e
 
 ## Matching rubric
 Return a list of job criteria, per-criterion `status`: `supported` / `partial` / `not_found` / `unclear`, with `evidence` referencing existing CV spans and job requirements. Derive a **heuristic** score from criterion weights (e.g. supported=1, partial=0.5, not_found=0), exclude unclear or score conservatively and explain the rule. Never label it ATS score, probability of hiring, or certainty of job fit.
+CV Match may reconcile bold Markdown markers and whitespace in provider evidence with the CV, but stores the exact matching source excerpt. When provider evidence cannot be grounded, the criterion is marked unclear and excluded from the score; the unverified text is not stored. The user can inspect the unverified quote in the current browser result, but it is lost on leaving or rerunning the analysis.
 
 ## Tailoring
 LLM may suggest rewrites and ordering **without adding unverified claims**. Every concrete employment/education claim must trace to the source CV or explicit user edits. Any suspected new claim goes into an explicit `needs_review` field and must not be silently exported.
