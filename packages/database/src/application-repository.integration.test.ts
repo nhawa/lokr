@@ -144,6 +144,11 @@ describe.skipIf(!isTestDatabase)('applications with PostgreSQL', () => {
     expect(await repository.create('owner-a', randomUUID(), { ...input, tailoredDraftRevision: 'hidden-rev' })).toBeNull();
     await connection.sql`DELETE FROM tailored_drafts WHERE id = 'snapshot-draft'`;
     expect(await repository.get('owner-a', 'application-snapshot')).toMatchObject({ tailoredCv: snapshot });
+    expect(await repository.getTailoredSnapshot('owner-a', 'application-snapshot')).toEqual(snapshot);
+    expect(await repository.getTailoredSnapshot('owner-b', 'application-snapshot')).toBeNull();
+    expect(await repository.getTailoredSnapshot('owner-a', 'missing')).toBeNull();
+    expect(await repository.getTailoredSnapshot('owner-a', 'application-0001')).toBeNull();
+    expect(await repository.getTailoredSnapshot('owner-a', 'application-reviewed')).toMatchObject({ text: 'Changed', reviewedAt: expect.any(String) });
     expect((await repository.list('owner-a')).find(item => item.id === 'application-snapshot')?.tailoredCv).toEqual({ draftId: snapshot.draftId, revision: snapshot.revision, reviewedAt: null });
   });
 });

@@ -18,6 +18,12 @@ function serialize(row: { id: string; jobId: string; resumeVersionId: string; ta
 export class ApplicationRepository {
   constructor(private readonly database: DatabaseClient) {}
 
+  async getTailoredSnapshot(ownerId: string, id: string): Promise<Application['tailoredCv']> {
+    const [row] = await this.database.select({ tailoredCv: applications.tailoredCv }).from(applications)
+      .where(and(eq(applications.ownerId, ownerId), eq(applications.id, id)));
+    return row?.tailoredCv ?? null;
+  }
+
   async list(ownerId: string): Promise<ApplicationSummary[]> {
     const rows = await this.database.select({ ...fields, tailoredCv: sql<ApplicationSummary['tailoredCv']>`${applications.tailoredCv} - 'text'` }).from(applications).innerJoin(jobs, eq(applications.jobId, jobs.id))
       .innerJoin(resumeVersions, eq(applications.resumeVersionId, resumeVersions.id)).innerJoin(resumes, eq(resumeVersions.resumeId, resumes.id))

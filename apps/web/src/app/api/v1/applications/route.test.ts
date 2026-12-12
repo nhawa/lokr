@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const repository = { list: vi.fn(), create: vi.fn(), get: vi.fn(), update: vi.fn() };
+const repository = { list: vi.fn(), create: vi.fn(), get: vi.fn(), update: vi.fn(), getTailoredSnapshot: vi.fn() };
 vi.mock('../../../../lib/applications/backend', () => ({ getApplicationRepository: () => repository }));
 vi.mock('../../../../lib/auth/server', () => ({
   authenticateRequest: async (request: Request) => request.headers.get('cookie') === 'session=valid' ? { ownerId: 'owner-1' } : null,
   isTrustedOrigin: (request: Request) => request.headers.get('origin') === 'http://localhost',
 }));
+const renderCvPdf = vi.hoisted(() => vi.fn());
+vi.mock('../../../../lib/resumes/pdf', () => ({ renderCvPdf }));
 import { GET, POST } from './route';
 import { GET as detail, PATCH } from './[applicationId]/route';
+import { GET as exportSnapshot } from './[applicationId]/tailored-cv/export/route';
 
 const input = { jobId: 'job-12345678', resumeVersionId: 'version-12345678' };
 const application = { id: 'application-12345678', ...input, status: 'saved', nextAction: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', job: { title: 'Engineer', company: 'Example' }, resume: { label: 'CV', version: 1 } };
@@ -18,6 +21,20 @@ function request(method: string, body?: unknown, headers: Record<string, string>
 beforeEach(() => vi.resetAllMocks());
 
 describe('applications API', () => {
+  it('exports only an owned, reviewed attachment snapshot', async () => {
+    expect((await exportSnapshot(request('GET', undefined, { cookie: '' }), context)).status).toBe(401);
+    repository.getTailoredSnapshot.mockResolvedValueOnce(null).mockResolvedValueOnce({ text: 'Original synthetic snapshot', reviewedAt: null }).mockResolvedValueOnce({ text: 'Original synthetic snapshot', reviewedAt: '2026-01-01T00:00:00.000Z' });
+    expect((await exportSnapshot(request('GET'), context)).status).toBe(404);
+    expect((await exportSnapshot(request('GET'), context)).status).toBe(409);
+    renderCvPdf.mockResolvedValue(new Response('%PDF-synthetic', { headers: { 'content-type': 'application/pdf', 'cache-control': 'no-store' } }));
+    const response = await exportSnapshot(request('GET'), context);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(renderCvPdf).toHaveBeenCalledWith('Original synthetic snapshot', 'tailored-cv', expect.any(String));
+    expect(repository.getTailoredSnapshot).toHaveBeenCalledWith('owner-1', application.id);
+    expect((await exportSnapshot(request('GET'), { params: Promise.resolve({ applicationId: 'x' }) })).status).toBe(404);
+  });
   it('uses session ownership for collection and creation', async () => {
     repository.list.mockResolvedValue([application]);
     repository.create.mockResolvedValueOnce(application).mockResolvedValueOnce(null);
