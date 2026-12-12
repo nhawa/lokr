@@ -25,12 +25,16 @@ export function CodexRunnerCard() {
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const refresh = async () => {
+  const refresh = async (isActive: () => boolean = () => true) => {
     setError('');
-    try { setStatus(await getCodexStatus()); }
-    catch (reason) { setStatus(null); setError(reason instanceof Error ? reason.message : 'Could not check the CLI runner.'); }
+    try { const value = await getCodexStatus(); if (isActive()) setStatus(value); }
+    catch (reason) { if (isActive()) { setStatus(null); setError(reason instanceof Error ? reason.message : 'Could not check the CLI runner.'); } }
   };
-  useEffect(() => { setProvider(selectedProvider()); void refresh(); }, []);
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => { setProvider(selectedProvider()); void refresh(() => active); }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, []);
   const changeProvider = (next: ProviderId) => {
     if (next !== 'codex') return;
     window.localStorage.setItem(providerPreferenceKey, next);

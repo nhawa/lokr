@@ -102,13 +102,17 @@ export function JobsWorkspace({ id }: { id?: string }) {
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [archiveError, setArchiveError] = useState('');
-  const load = useCallback(async () => {
+  const load = useCallback(async (isActive: () => boolean = () => true) => {
     setLoading(true); setError('');
-    try { const response = await request(); const result = await response.json() as { data: Job[] }; setJobs(result.data); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Jobs could not be loaded.'); }
-    finally { setLoading(false); }
+    try { const response = await request(); const result = await response.json() as { data: Job[] }; if (isActive()) setJobs(result.data); }
+    catch (reason) { if (isActive()) setError(reason instanceof Error ? reason.message : 'Jobs could not be loaded.'); }
+    finally { if (isActive()) setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => { void load(() => active); }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [load]);
   useEffect(() => { setEditing(false); setArchiveError(''); }, [id]);
   const job = jobs.find(item => item.id === id);
   const filtered = jobs.filter(item => `${item.title} ${item.company}`.toLowerCase().includes(search.toLowerCase()));

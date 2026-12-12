@@ -10,21 +10,25 @@ export default function AuthGate() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const checkStatus = useCallback(async () => {
+  const checkStatus = useCallback(async (signal?: AbortSignal) => {
     setState('loading');
     setError('');
     try {
-      const response = await fetch('/api/auth/status', { cache: 'no-store' });
+      const response = await fetch('/api/auth/status', { cache: 'no-store', signal });
       if (!response.ok) throw new Error('Status unavailable');
       const status: unknown = await response.json();
       if (!status || typeof status !== 'object' || !('initialized' in status) || !('authenticated' in status) || typeof status.initialized !== 'boolean' || typeof status.authenticated !== 'boolean') throw new Error('Invalid status');
-      setState(status.authenticated && status.initialized ? 'authenticated' : status.initialized ? 'login' : 'setup');
+      if (!signal?.aborted) setState(status.authenticated && status.initialized ? 'authenticated' : status.initialized ? 'login' : 'setup');
     } catch {
-      setState('unavailable');
+      if (!signal?.aborted) setState('unavailable');
     }
   }, []);
 
-  useEffect(() => { void checkStatus(); }, [checkStatus]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => { void checkStatus(controller.signal); }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [checkStatus]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -87,7 +91,7 @@ export default function AuthGate() {
     {state === 'loading' ? <p id="auth-title" role="status">Checking your session…</p> : state === 'unavailable' ? <>
       <h1 id="auth-title">Unable to check your session</h1>
       <p>Check your connection and try again.</p>
-      <button className="action action-primary" type="button" onClick={checkStatus}><span>Try again</span></button>
+      <button className="action action-primary" type="button" onClick={() => void checkStatus()}><span>Try again</span></button>
     </> : <>
       <h1 id="auth-title">{state === 'setup' ? 'Set up your workspace' : 'Sign in to Lokr'}</h1>
       <p>{state === 'setup' ? 'Create a password of 8–1,024 UTF-8 bytes to protect your personal workspace. A longer, unique password is safer. Keep it somewhere safe.' : 'Enter your password to open your workspace.'}</p>

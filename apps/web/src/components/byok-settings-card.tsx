@@ -34,23 +34,25 @@ export function ByokSettingsCard(): React.ReactNode {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  async function refresh(): Promise<void> {
+  async function refresh(isActive: () => boolean = () => true): Promise<void> {
     setError('');
     setNotice('');
     setTestStatus(null);
     try {
       const connections = await listAIConnections();
+      if (!isActive()) return;
       const activeConnection = connections.find((item) => item.isDefault) ?? connections[0] ?? null;
       setConnection(activeConnection);
       if (activeConnection?.model) setModel(activeConnection.model);
       setHasLocalKey(Boolean(getStoredOpenAIKey()));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not load AI connection settings.');
+      if (isActive()) setError(reason instanceof Error ? reason.message : 'Could not load AI connection settings.');
     }
   }
 
   useEffect(() => {
-    queueMicrotask(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
       try {
         const custom = getCustomAIConnection();
         if (custom) { setCustomActive(true); setProvider(custom.responseFormat === 'json_object' ? '9router' : custom.baseURL === openRouterURL ? 'openrouter' : 'custom'); }
@@ -58,8 +60,8 @@ export function ByokSettingsCard(): React.ReactNode {
         setCustomActive(true);
         setProvider('custom');
       }
-    });
-    queueMicrotask(() => { void refresh(); });
+      void refresh(() => active);
+    }, 0);
     function onStorage(event: StorageEvent): void {
       if (event.storageArea === window.localStorage && (event.key === 'lokr.ai.openai.api-key' || event.key === null)) {
         setHasLocalKey(Boolean(getStoredOpenAIKey()));
@@ -68,7 +70,7 @@ export function ByokSettingsCard(): React.ReactNode {
       }
     }
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => { active = false; window.clearTimeout(timer); window.removeEventListener('storage', onStorage); };
   }, []);
 
   async function save(): Promise<void> {

@@ -57,11 +57,13 @@ export function InterviewWorkspace() {
   }, []);
   useEffect(() => {
     let active = true;
-    void load().then(({ applicationList, savedConnections, history, savedCustom }) => {
-      if (active) { setApplications(applicationList.data); setConnections(savedConnections); setSessions(history); setCustom(savedCustom); }
-    }).catch(reason => { if (active) setLoadError(reason instanceof Error ? reason.message : 'Could not load interview preparation. Please retry.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    const timer = window.setTimeout(() => {
+      void load().then(({ applicationList, savedConnections, history, savedCustom }) => {
+        if (active) { setApplications(applicationList.data); setConnections(savedConnections); setSessions(history); setCustom(savedCustom); }
+      }).catch(reason => { if (active) setLoadError(reason instanceof Error ? reason.message : 'Could not load interview preparation. Please retry.'); })
+        .finally(() => { if (active) setLoading(false); });
+    }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [load]);
   const retryLoad = () => {
     setLoading(true); setLoadError(''); setConsent(false);

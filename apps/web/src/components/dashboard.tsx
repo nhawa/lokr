@@ -20,29 +20,33 @@ export function Dashboard() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState(false);
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (signal?: AbortSignal) => {
     setDashboardLoading(true); setDashboardError(false);
     try {
-      const response = await fetch('/api/v1/dashboard');
+      const response = await fetch('/api/v1/dashboard', { signal });
       if (!response.ok) throw new Error('Dashboard activity could not be loaded.');
-      setDashboard(await response.json() as DashboardData);
+      const result = await response.json() as DashboardData;
+      if (!signal?.aborted) setDashboard(result);
     } catch {
-      setDashboardError(true);
-    } finally { setDashboardLoading(false); }
+      if (!signal?.aborted) setDashboardError(true);
+    } finally { if (!signal?.aborted) setDashboardLoading(false); }
   }, []);
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setError('');
     try {
-      const response = await fetch('/api/v1/applications');
+      const response = await fetch('/api/v1/applications', { signal });
       if (!response.ok) throw new Error('Applications could not be loaded.');
       const result = await response.json() as { data: Application[] };
-      setApplications(result.data);
+      if (!signal?.aborted) setApplications(result.data);
     } catch {
-      setError('Applications could not be loaded.');
-    } finally { setLoading(false); }
+      if (!signal?.aborted) setError('Applications could not be loaded.');
+    } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { void loadDashboard(); }, [loadDashboard]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => { void load(controller.signal); void loadDashboard(controller.signal); }, 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [load, loadDashboard]);
   const counts = Object.fromEntries(stages.map(([status]) => [status, 0])) as Record<Stage, number>;
   for (const application of applications) counts[application.status]++;
   const recent = applications.filter(item => !selected || item.status === selected).slice(0, 5);
