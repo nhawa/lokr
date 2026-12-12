@@ -33,6 +33,16 @@ function ownedDraft(ownerId: string, id: string) {
 export class TailoredDraftRepository {
   constructor(private readonly database: DatabaseClient) {}
 
+  async listStudioJobs(ownerId: string) {
+    return this.database.selectDistinct({
+      id: jobs.id, title: jobs.title, company: jobs.company, description: jobs.description,
+      archived: sql<boolean>`${jobs.archivedAt} IS NOT NULL`,
+    }).from(jobs)
+      .innerJoin(tailoredDrafts, and(eq(tailoredDrafts.jobId, jobs.id), eq(tailoredDrafts.ownerId, ownerId)))
+      .where(eq(jobs.ownerId, ownerId))
+      .orderBy(jobs.title, jobs.company, jobs.id);
+  }
+
   async list(ownerId: string, jobId: string): Promise<TailoredDraftSummary[]> {
     const rows = await this.database.select(summaryFields).from(tailoredDrafts)
       .where(and(eq(tailoredDrafts.ownerId, ownerId), eq(tailoredDrafts.jobId, jobId)))

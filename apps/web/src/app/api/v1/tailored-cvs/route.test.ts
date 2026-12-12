@@ -5,8 +5,9 @@ import { GET as listDrafts, POST as createDraft } from './route';
 import { DELETE as deleteDraft, GET as getDraft, PATCH as patchDraft } from './[draftId]/route';
 import { POST as reviewDraft } from './[draftId]/review/route';
 import { GET as exportDraft } from './[draftId]/export/route';
+import { GET as listStudioJobs } from './studio/route';
 
-const repo = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), get: vi.fn(), update: vi.fn(), review: vi.fn(), delete: vi.fn(), exportContent: vi.fn() }));
+const repo = vi.hoisted(() => ({ list: vi.fn(), listStudioJobs: vi.fn(), create: vi.fn(), get: vi.fn(), update: vi.fn(), review: vi.fn(), delete: vi.fn(), exportContent: vi.fn() }));
 const renderCvPdf = vi.hoisted(() => vi.fn());
 vi.mock('../../../../lib/resumes/pdf', () => ({ renderCvPdf }));
 vi.mock('../../../../lib/tailoring/backend', async importOriginal => ({
@@ -37,6 +38,16 @@ function request(method: string, body?: unknown, { path = '', origin = 'http://l
 beforeEach(() => vi.resetAllMocks());
 
 describe('Tailored CV API', () => {
+  it('authenticates and returns the owner studio catalog', async () => {
+    expect((await listStudioJobs(request('GET', undefined, { authenticated: false }))).status).toBe(401);
+    const jobs = [{ id: 'job_12345678', title: 'Engineer', company: 'Example', description: 'Role', archived: true }];
+    repo.listStudioJobs.mockResolvedValue(jobs);
+    const response = await listStudioJobs(request('GET'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: jobs });
+    expect(repo.listStudioJobs).toHaveBeenCalledWith('owner_12345678');
+  });
+
   it('requires authentication to read private drafts and same-origin mutations', async () => {
     const authenticated = false;
     const origin = 'http://cross-origin.test';

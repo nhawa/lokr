@@ -83,6 +83,19 @@ describe.skipIf(!isTestDatabase)('Tailored CVs with PostgreSQL', () => {
     expect(await saveDraft('draft-valid')).toMatchObject({ sourceText, sourceRevision: input.sourceRevision, reviewedAt: null, blocks });
   });
 
+  it('lists only owned jobs with owned drafts, including archived jobs', async () => {
+    await saveDraft('catalog-archived', { jobId: 'job-a2' });
+    await writer!.sql`UPDATE jobs SET archived_at = now() WHERE id = 'job-a2'`;
+    const catalog = await drafts.listStudioJobs('owner-a');
+    expect(catalog).toEqual([
+      { id: 'job-a2', title: 'Developer', company: 'Example', description: '', archived: true },
+      { id: 'job-a', title: 'Engineer', company: 'Example', description: '', archived: false },
+    ]);
+    expect(await drafts.listStudioJobs('owner-b')).toEqual([]);
+    await writer!.sql`UPDATE jobs SET archived_at = NULL WHERE id = 'job-a2'`;
+    await drafts.delete('owner-a', 'catalog-archived');
+  });
+
   it('persists comparison snapshots, scopes history to owner and job, and leaves the source unchanged', async () => {
     const before = await writer!.sql`SELECT * FROM resume_versions WHERE id = 'version-snapshot'`;
     const draft = await saveDraft('draft-snapshot', { jobId: 'job-a2', resumeVersionId: 'version-snapshot', sourceRevision: 'revision-snapshot' });
