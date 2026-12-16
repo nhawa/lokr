@@ -88,7 +88,7 @@ function ApplicationMatchSummary({ detail, focus, onFocusChange, tailoring = fal
     </Card> : tailoring && <p>No completed CV match for this job and source CV version. <a className="underline underline-offset-4" href={`#/applications/${encodeURIComponent(detail.id)}/cv-match`}>Run CV Match for this application.</a></p>}
     {!tailoring && <details open className="rounded-2xl border border-neutral-200 bg-white">
       <summary className="cursor-pointer px-5 py-4"><strong>Role summary</strong> <span className="ml-2 text-neutral-500">{job.title} · {job.company}</span></summary>
-      <p className="whitespace-pre-wrap break-words p-5">{job.description || 'No job description was saved.'}</p>
+      <p className="job-description p-5">{job.description || 'No job description was saved.'}</p>
     </details>}
   </section>;
 }

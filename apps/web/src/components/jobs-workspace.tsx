@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, Plus, Search } from 'lucide-react';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -31,6 +31,32 @@ function JobForm({ job, onSave }: { job?: Job; onSave: (input: JobInput) => Prom
   const manualEdits = useRef({ title: false, company: false, description: false });
   const sourceUrlRevision = useRef(0);
   const formRef = useRef<HTMLFormElement>(null);
+  const pasteDescription = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const html = event.clipboardData.getData('text/html');
+    if (!html) return;
+    event.preventDefault();
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    const blocks = new Set(['ADDRESS', 'ARTICLE', 'BLOCKQUOTE', 'DD', 'DIV', 'DL', 'DT', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'OL', 'P', 'PRE', 'SECTION', 'UL']);
+    const convert = (node: Node): string => {
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
+      if (!(node instanceof Element) || ['SCRIPT', 'STYLE', 'TEMPLATE'].includes(node.tagName)) return '';
+      const content = Array.from(node.childNodes, convert).join('');
+      if (node.tagName === 'BR') return '\n';
+      if (node.tagName === 'LI') return `• ${content.trim()}\n`;
+      return blocks.has(node.tagName) ? `${content.trim()}\n\n` : content;
+    };
+    const pasted = convert(parsed.body).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    const target = event.currentTarget;
+    const start = target.selectionStart;
+    const end = target.selectionEnd;
+    const value = `${target.value.slice(0, start)}${pasted}${target.value.slice(end)}`;
+    setFields(current => ({ ...current, description: value }));
+    manualEdits.current.description = true;
+    requestAnimationFrame(() => {
+      target.setSelectionRange(start + pasted.length, start + pasted.length);
+      target.focus();
+    });
+  };
   const updateField = (name: 'title' | 'company' | 'description', value: string) => {
     manualEdits.current[name] = true;
     setFields(current => ({ ...current, [name]: value }));
@@ -65,8 +91,8 @@ function JobForm({ job, onSave }: { job?: Job; onSave: (input: JobInput) => Prom
     event.preventDefault();
     if (busy || importing) return;
     const form = new FormData(event.currentTarget);
-    const input = { title: String(form.get('title') || '').trim(), company: String(form.get('company') || '').trim(), description: String(form.get('description') || '').trim(), sourceUrl: String(form.get('sourceUrl') || '').trim() };
-    if (!input.title || !input.company || !input.description) { setError('Enter a title, company, and job description.'); return; }
+    const input = { title: String(form.get('title') || '').trim(), company: String(form.get('company') || '').trim(), description: String(form.get('description') || '').replace(/\\r\\n?/g, '\\n'), sourceUrl: String(form.get('sourceUrl') || '').trim() };
+    if (!input.title || !input.company || !input.description.trim()) { setError('Enter a title, company, and job description.'); return; }
     if (input.sourceUrl) {
       try { if (!['http:', 'https:'].includes(new URL(input.sourceUrl).protocol)) throw new Error(); }
       catch { setError('Enter a valid http or https URL.'); return; }
@@ -80,7 +106,7 @@ function JobForm({ job, onSave }: { job?: Job; onSave: (input: JobInput) => Prom
     {importMessage && <p role="status">{importMessage}</p>}
     <label className="form-field">Role<input name="title" required maxLength={150} value={fields.title} onChange={event => updateField('title', event.target.value)} /></label>
     <label className="form-field">Company<input name="company" required maxLength={150} value={fields.company} onChange={event => updateField('company', event.target.value)} /></label>
-    <label className="form-field">Job description<textarea name="description" required maxLength={20000} value={fields.description} onChange={event => updateField('description', event.target.value)} /></label>
+    <label className="form-field">Job description<small>Paste keeps paragraphs and lists; plain text line breaks and indentation are preserved.</small><textarea name="description" required maxLength={20000} value={fields.description} onPaste={pasteDescription} onChange={event => updateField('description', event.target.value)} /></label>
     {error && <p className="form-error" role="alert">{error}</p>}
     <Button type="submit" disabled={busy || importing}>{busy ? 'Saving job' : 'Save job'}</Button>
   </form>;
@@ -141,7 +167,7 @@ export function JobsWorkspace({ id }: { id?: string }) {
         <CardContent className="min-w-0 px-6 py-6 sm:px-8 sm:py-8">
           <section aria-labelledby="job-description-heading" className="max-w-3xl min-w-0">
             <h3 id="job-description-heading" className="text-sm font-semibold text-neutral-900">Job description</h3>
-            <p className="preview-copy break-words text-neutral-700">{job.description || 'No description added.'}</p>
+            <p className="job-description mt-3 text-neutral-700">{job.description || 'No description added.'}</p>
           </section>
           <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-6">
             <Button asChild><a href={`#/applications/new?jobId=${encodeURIComponent(job.id)}`}>Create application</a></Button>

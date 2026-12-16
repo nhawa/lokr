@@ -24,7 +24,7 @@ test('creates, edits, reloads and archives a saved job independently of applicat
   await page.getByRole('link', { name: 'Add job' }).click();
   await page.getByLabel('Role', { exact: true }).fill('Engineer');
   await page.getByLabel('Company', { exact: true }).fill('Example Co');
-  await page.getByLabel('Job description', { exact: true }).fill('Build systems');
+  await page.getByRole('textbox', { name: /^Job description/ }).fill('Build systems');
   await page.getByLabel('Job URL').fill('https://example.com/job');
   await page.getByRole('button', { name: 'Save job' }).click();
   await page.getByRole('link', { name: /Engineer/ }).click();
@@ -44,6 +44,41 @@ test('creates, edits, reloads and archives a saved job independently of applicat
   await page.getByRole('button', { name: 'Archive job' }).click();
   await expect(page.getByText('No saved jobs yet. Add a job to get started.')).toBeVisible();
   expect(mutations).toEqual(['POST', 'PATCH', 'DELETE']);
+});
+
+test('preserves pasted job-description structure and exact copy-paste text', async ({ page }) => {
+  type Job = { id: string; title: string; company: string; description: string; sourceUrl: string };
+  let jobs: Job[] = [];
+  await page.route('**/api/v1/jobs**', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { data: jobs } });
+    jobs = [{ id: 'job-paste', ...route.request().postDataJSON() as Omit<Job, 'id'> }];
+    return route.fulfill({ status: 201, json: jobs[0] });
+  });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/#/jobs/new');
+  await page.getByLabel('Role', { exact: true }).fill('Engineer');
+  await page.getByLabel('Company', { exact: true }).fill('Example');
+  const description = page.getByRole('textbox', { name: /^Job description/ });
+  await description.evaluate((element: HTMLTextAreaElement) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/html', '<div>About us</div><p>First paragraph &amp; details</p><ul><li>One requirement</li><li>Two requirement</li></ul><script>alert(1)</script>');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+  });
+  const expected = ['About us', '', 'First paragraph & details', '', '• One requirement', '• Two requirement'].join('\n');
+  await expect(description).toHaveValue(expected);
+  await description.press('Control+A');
+  await description.press('Control+C');
+  await description.press('Control+A');
+  await description.press('Control+V');
+  await expect(description).toHaveValue(expected);
+  await page.getByRole('button', { name: 'Save job' }).click();
+  await expect.poll(() => jobs[0]?.description).toBe(expected);
+  await page.getByRole('link', { name: /Engineer/ }).click();
+  const renderedDescription = page.getByRole('region', { name: 'Job description' });
+  await expect(renderedDescription).toContainText('First paragraph & details');
+  await expect(renderedDescription).toContainText('• One requirement');
+  await expect(renderedDescription).not.toContainText('alert(1)');
+  await page.screenshot({ path: 'test-results/job-description-synthetic.png' });
 });
 
 test('fetches job details without overwriting edits or saving automatically', async ({ page }, testInfo) => {
