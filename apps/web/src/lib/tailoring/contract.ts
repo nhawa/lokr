@@ -45,4 +45,5 @@ export const createTailoredDraftSchema = z.object({
 }).strict();
 
 export const patchTailoredDraftSchema = z.object({ revision: revisionTokenSchema, blocks: tailoredDraftEditBlocksSchema }).strict();
+export const coverLetterSchema = z.object({ text: boundedText(4000) }).strict();
 export const reviewTailoredDraftSchema = z.object({ revision: revisionTokenSchema, confirm: z.literal(true) }).strict();

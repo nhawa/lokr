@@ -66,6 +66,31 @@ describe.skipIf(!isTestDatabase)('Tailored CVs with PostgreSQL', () => {
     }
   });
 
+  it('persists cover letters independently of review and restricts them to the draft owner', async () => {
+    const draft = await saveDraft('draft-cover-letter');
+    expect(await drafts.getCoverLetter('owner-a', draft.id)).toEqual({ text: null });
+    expect(await drafts.list('owner-a', 'job-a')).toContainEqual(expect.objectContaining({ id: draft.id, hasCoverLetter: false }));
+    expect(await drafts.getCoverLetter('owner-b', draft.id)).toBeNull();
+    expect(await drafts.saveCoverLetter('owner-b', draft.id, 'Not allowed')).toBeNull();
+    const reviewed = await drafts.review('owner-a', draft.id, draft.revision);
+    expect(reviewed).toMatchObject({ revision: draft.revision, reviewedAt: expect.any(String) });
+    expect(await drafts.saveCoverLetter('owner-a', draft.id, 'First letter')).toEqual({ text: 'First letter' });
+    expect(await otherDrafts.getCoverLetter('owner-a', draft.id)).toEqual({ text: 'First letter' });
+    const listed = (await drafts.list('owner-a', 'job-a')).find(item => item.id === draft.id);
+    expect(listed).toMatchObject({ id: draft.id, hasCoverLetter: true });
+    expect(listed).not.toHaveProperty('coverLetter');
+    expect(listed).not.toHaveProperty('sourceText');
+    expect(await drafts.list('owner-b', 'job-a')).toEqual([]);
+    expect(await drafts.saveCoverLetter('owner-a', draft.id, 'Revised letter')).toEqual({ text: 'Revised letter' });
+    expect(await drafts.get('owner-a', draft.id)).toEqual(reviewed);
+    expect(await drafts.get('owner-a', draft.id)).not.toHaveProperty('hasCoverLetter');
+    await drafts.update('owner-a', draft.id, draft.revision, [{ text: 'Updated draft' }]);
+    expect(await drafts.getCoverLetter('owner-a', draft.id)).toEqual({ text: 'Revised letter' });
+    expect(await drafts.delete('owner-a', draft.id)).toBe(true);
+    expect(await drafts.getCoverLetter('owner-a', draft.id)).toBeNull();
+    expect(await drafts.saveCoverLetter('owner-a', draft.id, 'Deleted')).toBeNull();
+  });
+
   it('requires an owned active job and matching current reviewed CV, and verifies exact source quotes', async () => {
     for (const overrides of [
       { jobId: 'job-b' }, { jobId: 'job-archived' }, { resumeVersionId: 'version-b' },
@@ -101,9 +126,9 @@ describe.skipIf(!isTestDatabase)('Tailored CVs with PostgreSQL', () => {
     const draft = await saveDraft('draft-snapshot', { jobId: 'job-a2', resumeVersionId: 'version-snapshot', sourceRevision: 'revision-snapshot' });
     expect(draft.sourceText).toBe(sourceText);
     const { sourceText: snapshot, ...summary } = draft;
-    expect(await otherDrafts.list('owner-a', 'job-a2')).toEqual([summary]);
+    expect(await otherDrafts.list('owner-a', 'job-a2')).toEqual([{ ...summary, hasCoverLetter: false }]);
     expect(await otherDrafts.list('owner-b', 'job-a2')).toEqual([]);
-    expect(await otherDrafts.list('owner-a', 'job-a')).not.toContainEqual(summary);
+    expect(await otherDrafts.list('owner-a', 'job-a')).not.toContainEqual(expect.objectContaining({ id: draft.id }));
     expect(await otherDrafts.get('owner-b', draft.id)).toBeNull();
     expect(await otherDrafts.update('owner-b', draft.id, draft.revision, [{ text: 'Unauthorized edit' }])).toBeNull();
     expect(await otherDrafts.review('owner-b', draft.id, draft.revision)).toBeNull();

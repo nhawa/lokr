@@ -379,7 +379,7 @@ test('loads cover-letter drafts once per open, retries errors and cancels on exi
   await expect(page.getByRole('alert').filter({ hasText: 'Drafts temporarily unavailable.' })).toBeVisible();
   expect(calls).toBe(1);
   await page.getByRole('button', { name: 'Retry loading drafts' }).click();
-  await expect(page.getByRole('combobox', { name: 'Reviewed tailored CV' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Tailored CV' })).toBeVisible();
   expect(calls).toBe(2);
   await page.getByRole('link', { name: 'Back to application' }).click();
   await page.getByRole('link', { name: 'Cover letter', exact: true }).click();
@@ -395,10 +395,21 @@ test('opens tailored CV and cover letter as separate application pages', async (
   const timestamp = '2026-01-01T00:00:00.000Z';
   const draft = { id: 'draft-synthetic', jobId: 'job-synthetic', resumeId: 'resume-synthetic', resumeVersionId: 'version-synthetic', sourceRevision: 'source-revision', model: 'synthetic', revision: 'draft-revision', reviewedAt: timestamp, createdAt: timestamp, sourceText: 'Built a service.', blocks: [{ text: 'Built a service.', evidence: 'Built a service.' }] };
   const application = { id: 'application-synthetic', jobId: draft.jobId, resumeVersionId: draft.resumeVersionId, status: 'saved', nextAction: null, createdAt: timestamp, updatedAt: timestamp, events: [], match: null, job: { title: 'Engineer', company: 'Example', description: 'Build services.' }, resume: { label: 'Synthetic CV', version: 1 }, tailoredCv: { draftId: draft.id, revision: 'original-revision', reviewedAt: timestamp, text: 'Original attached snapshot.' } };
+  let savedLetter: string | null = null;
+  let letterGets = 0;
+  page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/cover-letter')) letterGets++; });
   await page.addInitScript(() => localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ baseURL: 'https://provider.example/v1', model: 'synthetic', apiKey: 'synthetic-key' })));
   await page.route('**/api/v1/applications/application-synthetic', route => route.fulfill({ json: application }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
-  await page.route('**/api/v1/tailored-cvs**', route => route.fulfill({ json: new URL(route.request().url()).searchParams.has('jobId') ? { data: [draft] } : draft }));
+  await page.route('**/api/v1/tailored-cvs**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/cover-letter')) {
+      expect(url.pathname).toBe('/api/v1/tailored-cvs/draft-synthetic/cover-letter');
+      if (route.request().method() === 'PUT') savedLetter = route.request().postDataJSON().text;
+      return route.fulfill({ json: { text: savedLetter } });
+    }
+    return route.fulfill({ json: url.searchParams.has('jobId') ? { data: [{ ...draft, hasCoverLetter: savedLetter !== null }] } : draft });
+  });
   await page.route('https://provider.example/v1/chat/completions', route => route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ text: 'I built a service.' }) } }] } }));
   await page.goto('/#/applications/application-synthetic');
   await expect(page.getByRole('region', { name: 'Tailored CV workspace' })).toHaveCount(0);
@@ -417,8 +428,10 @@ test('opens tailored CV and cover letter as separate application pages', async (
   await page.getByRole('link', { name: 'Back to application' }).click();
   await page.getByRole('link', { name: 'Cover letter', exact: true }).click();
   await expect(page).toHaveURL(/\/cover-letter$/);
-  await page.getByRole('button', { name: 'Use this reviewed CV' }).click();
+  await page.getByRole('button', { name: 'Use this tailored CV' }).click();
   const letter = page.getByRole('region', { name: 'Cover letter editor' });
+  await expect(letter.getByRole('button', { name: 'Write a cover letter' })).toBeVisible();
+  expect(letterGets).toBe(1);
   await letter.getByRole('checkbox').check();
   await letter.getByRole('button', { name: 'Generate cover letter' }).click();
   await expect(letter.getByLabel('Cover letter draft')).toHaveValue('I built a service.');
@@ -426,12 +439,50 @@ test('opens tailored CV and cover letter as separate application pages', async (
   page.once('dialog', dialog => dialog.dismiss());
   await page.getByRole('link', { name: 'Back to application' }).click();
   await expect(letter).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
+  await letter.getByRole('button', { name: 'Save cover letter' }).click();
+  await expect(letter.getByText('Cover letter saved.')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to application' }).click();
+  await page.getByRole('link', { name: 'Cover letter', exact: true }).click();
+  await expect(letter.getByLabel('Cover letter draft')).toHaveValue('I built a service.');
+  const generateBox = await letter.getByRole('button', { name: 'Generate cover letter' }).boundingBox();
+  const draftBox = await letter.getByLabel('Cover letter draft').boundingBox();
+  expect(generateBox!.y + generateBox!.height).toBeLessThan(draftBox!.y);
+  expect(letterGets).toBe(2);
+  await expect(page.getByRole('button', { name: 'Use this tailored CV' })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/application-saved-cover-letter-synthetic.png', fullPage: true });
   await page.getByRole('link', { name: 'Back to application' }).click();
   await expect(page.getByRole('heading', { name: 'Application detail' })).toBeVisible();
   await page.getByRole('button', { name: 'Preview CV' }).click();
   await expect(page.getByRole('dialog', { name: 'Saved tailored CV preview' }).frameLocator('iframe').getByText('Original attached snapshot.')).toBeVisible();
 });
+test('opens a saved letter from an unreviewed draft and protects edits when switching', async ({ page }) => {
+  const timestamp = '2026-01-01T00:00:00.000Z';
+  const base = { jobId: 'job-synthetic', resumeId: 'resume-synthetic', resumeVersionId: 'version-synthetic', sourceRevision: 'source-revision', model: 'synthetic', revision: 'draft-revision', reviewedAt: timestamp, createdAt: timestamp, sourceText: 'Built a service.', blocks: [{ text: 'Built a service.', evidence: 'Built a service.' }] };
+  const attached = { ...base, id: 'draft-attached', hasCoverLetter: false };
+  const saved = { ...base, id: 'draft-saved', reviewedAt: null, hasCoverLetter: true };
+  const application = { id: 'application-synthetic', jobId: base.jobId, resumeVersionId: base.resumeVersionId, status: 'saved', nextAction: null, createdAt: timestamp, updatedAt: timestamp, events: [], match: null, job: { title: 'Engineer', company: 'Example', description: 'Build services.' }, resume: { label: 'Synthetic CV', version: 1 }, tailoredCv: { draftId: attached.id, revision: 'original', reviewedAt: timestamp, text: 'Original snapshot.' } };
+  await page.route('**/api/v1/applications/application-synthetic', route => route.fulfill({ json: application }));
+  await page.route('**/api/v1/tailored-cvs**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/cover-letter')) return route.fulfill({ json: { text: url.pathname.includes(saved.id) ? 'Saved synthetic letter.' : null } });
+    return route.fulfill({ json: url.searchParams.has('jobId') ? { data: [attached, saved] } : url.pathname.endsWith(saved.id) ? saved : attached });
+  });
+  await page.goto('/#/applications/application-synthetic/cover-letter');
+  const editor = page.getByRole('region', { name: 'Cover letter editor' });
+  await expect(editor.getByLabel('Cover letter draft')).toHaveValue('Saved synthetic letter.');
+  await expect(editor.getByText('Review the tailored CV and save a job description before generating a new cover letter.')).toBeVisible();
+  await expect(editor.getByRole('button', { name: 'Generate cover letter' })).toHaveCount(0);
+  await editor.getByLabel('Cover letter draft').fill('Unsaved edit.');
+  page.once('dialog', dialog => dialog.dismiss());
+  await editor.getByRole('button', { name: 'Choose another tailored CV' }).click();
+  await expect(editor.getByLabel('Cover letter draft')).toHaveValue('Unsaved edit.');
+  page.once('dialog', dialog => dialog.accept());
+  await editor.getByRole('button', { name: 'Choose another tailored CV' }).click();
+  await page.getByLabel('Tailored CV').selectOption(attached.id);
+  await page.getByRole('button', { name: 'Use this tailored CV' }).click();
+  await expect(editor.getByRole('button', { name: 'Write a cover letter' })).toBeVisible();
+});
+
 
 test('ignores a previous job’s delayed tailored drafts', async ({ page }) => {
   const { promise, resolve } = Promise.withResolvers<void>();

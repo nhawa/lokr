@@ -6,8 +6,9 @@ import { DELETE as deleteDraft, GET as getDraft, PATCH as patchDraft } from './[
 import { POST as reviewDraft } from './[draftId]/review/route';
 import { GET as exportDraft } from './[draftId]/export/route';
 import { GET as listStudioJobs } from './studio/route';
+import { GET as getCoverLetter, PUT as putCoverLetter } from './[draftId]/cover-letter/route';
 
-const repo = vi.hoisted(() => ({ list: vi.fn(), listStudioJobs: vi.fn(), create: vi.fn(), get: vi.fn(), update: vi.fn(), review: vi.fn(), delete: vi.fn(), exportContent: vi.fn() }));
+const repo = vi.hoisted(() => ({ list: vi.fn(), listStudioJobs: vi.fn(), create: vi.fn(), get: vi.fn(), update: vi.fn(), review: vi.fn(), delete: vi.fn(), exportContent: vi.fn(), getCoverLetter: vi.fn(), saveCoverLetter: vi.fn() }));
 const renderCvPdf = vi.hoisted(() => vi.fn());
 vi.mock('../../../../lib/resumes/pdf', () => ({ renderCvPdf }));
 vi.mock('../../../../lib/tailoring/backend', async importOriginal => ({
@@ -61,17 +62,38 @@ describe('Tailored CV API', () => {
     expect(renderCvPdf).not.toHaveBeenCalled();
   });
 
+  it('authorizes, validates and saves private cover letters', async () => {
+    expect((await getCoverLetter(request('GET', undefined, { authenticated: false }), context)).status).toBe(401);
+    expect((await putCoverLetter(request('PUT', { text: 'Hello' }, { authenticated: false }), context)).status).toBe(401);
+    expect((await putCoverLetter(request('PUT', { text: 'Hello' }, { origin: 'http://cross-origin.test' }), context)).status).toBe(403);
+    for (const body of [{ text: '' }, { text: ' \n ' }, { text: 'a'.repeat(4001) }, { text: 'x', extra: true }, { text: 42 }, {}]) {
+      expect((await putCoverLetter(request('PUT', body), context)).status).toBe(400);
+    }
+    expect(repo.saveCoverLetter).not.toHaveBeenCalled();
+    repo.getCoverLetter.mockResolvedValueOnce({ text: null }).mockResolvedValueOnce(null);
+    const empty = await getCoverLetter(request('GET'), context);
+    expect(empty.headers.get('cache-control')).toBe('no-store');
+    expect(await empty.json()).toEqual({ text: null });
+    expect((await getCoverLetter(request('GET'), context)).status).toBe(404);
+    repo.saveCoverLetter.mockResolvedValueOnce({ text: 'Hello' }).mockResolvedValueOnce(null);
+    const saved = await putCoverLetter(request('PUT', { text: 'Hello' }), context);
+    expect(await saved.json()).toEqual({ text: 'Hello' });
+    expect(repo.saveCoverLetter).toHaveBeenCalledWith('owner_12345678', draft.id, 'Hello');
+    expect((await putCoverLetter(request('PUT', { text: 'Hello' }), context)).status).toBe(404);
+  });
+
   it('returns saved history and detail without embedding the source snapshot in history', async () => {
-    const { sourceText, ...summary } = draft;
-    repo.list.mockResolvedValue([summary]);
+    const { sourceText, ...fields } = draft;
+    const summary = { ...fields, hasCoverLetter: true };
+    repo.list.mockResolvedValue([summary, { ...summary, id: 'draft_87654321', hasCoverLetter: false }]);
     repo.get.mockResolvedValueOnce(draft).mockResolvedValueOnce(null);
     const history = await listDrafts(request('GET', undefined, { path: historyQuery }));
     expect(history.status).toBe(200);
     expect(history.headers.get('cache-control')).toBe('no-store');
-    expect(await history.json()).toEqual({ data: [summary] });
+    expect(await history.json()).toEqual({ data: [summary, { ...summary, id: 'draft_87654321', hasCoverLetter: false }] });
     expect(repo.list).toHaveBeenCalledWith('owner_12345678', draft.jobId);
     expect((await listDrafts(request('GET'))).status).toBe(400);
-    expect(await (await getDraft(request('GET'), context)).json()).toMatchObject({ sourceText });
+    expect(await (await getDraft(request('GET'), context)).json()).toEqual({ ...fields, sourceText });
     expect((await getDraft(request('GET'), context)).status).toBe(404);
   });
 

@@ -9,7 +9,16 @@ import { CoverLetterDialog } from './cover-letter-dialog';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
-export function ApplicationCoverLetter({ jobId, description, attachedDraftId }: { jobId: string; description: string; attachedDraftId?: string }) {
+function canGenerate(value: TailoredDraft, jobId: string) {
+  const rows = splitTailoredBlocks(value.blocks).filter(row => !row.hidden);
+  return value.jobId === jobId && !!value.reviewedAt && !!rows.length && !rows.some(row => (row.label === 'Work Experience' && row.structure?.blockKind !== 'bullet_list' && !sourceExperienceHeader(row.text, value.sourceText)?.verified) || splitSourceDates(row.text, value.sourceText, row.label).some(part => part.date && !part.verified));
+}
+
+export function ApplicationCoverLetter(props: { jobId: string; description: string; attachedDraftId?: string }) {
+  return <ApplicationCoverLetterForJob key={JSON.stringify([props.jobId, props.attachedDraftId])} {...props} />;
+}
+
+function ApplicationCoverLetterForJob({ jobId, description, attachedDraftId }: { jobId: string; description: string; attachedDraftId?: string }) {
   const [drafts, setDrafts] = useState<TailoredDraftSummary[] | null>(null);
   const [selected, setSelected] = useState('');
   const [draft, setDraft] = useState<TailoredDraft | null>(null);
@@ -20,11 +29,26 @@ export function ApplicationCoverLetter({ jobId, description, attachedDraftId }: 
     const controller = new AbortController();
     // Start after effect cleanup can cancel a transient mount, without issuing a request.
     const timer = window.setTimeout(() => {
-      listTailoredDrafts(jobId, controller.signal).then(items => {
+      listTailoredDrafts(jobId, controller.signal).then(async items => {
         if (controller.signal.aborted) return;
-        const reviewed = items.filter(item => item.reviewedAt);
-        setDrafts(reviewed);
-        setSelected(reviewed.find(item => item.id === attachedDraftId)?.id ?? reviewed[0]?.id ?? '');
+        const available = items.filter(item => item.reviewedAt || item.hasCoverLetter);
+        const saved = available.find(item => item.id === attachedDraftId && item.hasCoverLetter) ?? available.find(item => item.hasCoverLetter);
+        setDrafts(available);
+        setSelected(saved?.id ?? available.find(item => item.id === attachedDraftId)?.id ?? available[0]?.id ?? '');
+        if (saved) {
+          setBusy(true);
+          try {
+            const value = await getTailoredDraft(saved.id, controller.signal);
+            if (!controller.signal.aborted) {
+              if (value.jobId !== jobId) throw new Error('This draft is no longer available for this job.');
+              setDraft(value);
+            }
+          } catch (reason) {
+            if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not open draft.');
+          } finally {
+            if (!controller.signal.aborted) setBusy(false);
+          }
+        }
       }).catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load drafts.'); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
@@ -34,10 +58,7 @@ export function ApplicationCoverLetter({ jobId, description, attachedDraftId }: 
     setBusy(true); setError('');
     try {
       const value = await getTailoredDraft(selected);
-      const rows = splitTailoredBlocks(value.blocks).filter(row => !row.hidden);
-      if (value.jobId !== jobId || !value.reviewedAt || !rows.length || rows.some(row => (row.label === 'Work Experience' && row.structure?.blockKind !== 'bullet_list' && !sourceExperienceHeader(row.text, value.sourceText)?.verified) || splitSourceDates(row.text, value.sourceText, row.label).some(part => part.date && !part.verified))) {
-        throw new Error('This draft is no longer reviewed or has dates that need verification. Review it before generating a cover letter.');
-      }
+      if (value.jobId !== jobId || (!canGenerate(value, jobId) && !drafts?.find(item => item.id === selected)?.hasCoverLetter)) throw new Error('This draft is no longer reviewed or has dates that need verification. Review it before generating a cover letter.');
       setDraft(value);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open draft.'); }
     finally { setBusy(false); }
@@ -54,7 +75,7 @@ export function ApplicationCoverLetter({ jobId, description, attachedDraftId }: 
     {error && <div role="alert"><p>{error}</p>{!drafts && <Button type="button" variant="secondary" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Retry loading drafts</Button>}</div>}
     {!drafts && !error && <p role="status">Loading reviewed drafts…</p>}
     {drafts?.length === 0 && <p>No reviewed tailored CVs for this job. Create and review one in Tailored CV first.</p>}
-    {!!drafts?.length && !draft && <><label className="form-field">Reviewed tailored CV<select value={selected} onChange={event => setSelected(event.target.value)}>{drafts.map(item => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString()} · {item.model}</option>)}</select></label><div><Button type="button" disabled={busy || !description.trim()} onClick={() => void openDraft()}>Use this reviewed CV</Button></div></>}
-    {draft && <><p>Using the current reviewed draft. The attached application snapshot is not changed.</p><CoverLetterDialog key={`${draft.id}:${draft.revision}`} page open onOpenChange={() => {}} sourceCv={draft.sourceText} tailoredCv={text} job={description} /></>}
+    {!!drafts?.length && !draft && <><label className="form-field">Tailored CV<select disabled={busy} value={selected} onChange={event => setSelected(event.target.value)}>{drafts.map(item => <option key={item.id} value={item.id}>{new Date(item.createdAt).toLocaleString()} · {item.model}{item.hasCoverLetter ? ' · Saved cover letter' : ''}{!item.reviewedAt ? ' · Needs review' : ''}</option>)}</select></label><div><Button type="button" disabled={busy || (!description.trim() && !drafts.find(item => item.id === selected)?.hasCoverLetter)} onClick={() => void openDraft()}>{busy ? 'Loading saved cover letter…' : 'Use this tailored CV'}</Button></div></>}
+    {draft && <><p>Using this tailored CV. The attached application snapshot is not changed.</p><CoverLetterDialog key={`${draft.id}:${draft.revision}`} draftId={draft.id} page open onOpenChange={() => {}} sourceCv={draft.sourceText} tailoredCv={text} job={description} generationAllowed={canGenerate(draft, jobId) && !!description.trim()} onChooseDraft={drafts && drafts.length > 1 ? () => setDraft(null) : undefined} /></>}
   </CardContent></Card>;
 }

@@ -605,7 +605,7 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange, mode = 'jo
         </div>
       </fieldset>}
       <CvPreviewDialog open={previewOpen} onOpenChange={setPreviewOpen} title="Tailored CV preview" text={previewText} returnFocusRef={previewButton} pdf={saved && showReviewed ? { load: () => exportTailoredDraft(saved.id, saved.revision) } : { unavailableReason: 'Save and review this draft before downloading.' }} />
-      {saved && sourceText && <CoverLetterDialog key={`${saved.id}:${saved.revision}`} open={letterOpen} onOpenChange={setLetterOpen} sourceCv={sourceText} tailoredCv={previewText} job={description} returnFocusRef={letterButton} />}
+      {saved && sourceText && <CoverLetterDialog key={`${saved.id}:${saved.revision}`} draftId={saved.id} open={letterOpen} onOpenChange={setLetterOpen} sourceCv={sourceText} tailoredCv={previewText} job={description} returnFocusRef={letterButton} />}
 
       <section>
         <h3 className="mb-2 font-semibold">Draft history</h3>

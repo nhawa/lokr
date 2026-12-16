@@ -183,6 +183,7 @@ export const tailoredDrafts = pgTable('tailored_drafts', {
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   blocks: jsonb('blocks').$type<TailoredBlock[]>().notNull(),
+  coverLetter: text('cover_letter'),
 }, (table) => [
   index('tailored_drafts_owner_job_created_idx').on(table.ownerId, table.jobId, desc(table.createdAt), desc(table.id)),
   check('tailored_drafts_blocks_check', sql`CASE WHEN jsonb_typeof(${table.blocks}) = 'array' THEN jsonb_array_length(${table.blocks}) BETWEEN 1 AND 50 ELSE false END`),

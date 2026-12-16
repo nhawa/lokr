@@ -33,7 +33,7 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await request(path, init)).json() as Promise<T>;
 }
 
-function mutation(method: 'POST' | 'PATCH', body: object): RequestInit {
+function mutation(method: 'POST' | 'PATCH' | 'PUT', body: object): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
 
@@ -45,8 +45,16 @@ export async function listTailoredStudioJobs(signal?: AbortSignal): Promise<Tail
   return (await json<{ data: TailoredStudioJob[] }>('/studio', { signal })).data;
 }
 
-export function getTailoredDraft(id: string): Promise<TailoredDraft> {
-  return json(draftPath(id));
+export function getTailoredDraft(id: string, signal?: AbortSignal): Promise<TailoredDraft> {
+  return json(draftPath(id), { signal });
+}
+
+export function getCoverLetter(id: string, signal?: AbortSignal): Promise<{ text: string | null }> {
+  return json(`${draftPath(id)}/cover-letter`, { signal });
+}
+
+export function saveCoverLetter(id: string, text: string, signal?: AbortSignal): Promise<{ text: string }> {
+  return json(`${draftPath(id)}/cover-letter`, { ...mutation('PUT', { text }), signal });
 }
 
 export function createTailoredDraft(input: CreateTailoredDraftInput): Promise<TailoredDraft> {

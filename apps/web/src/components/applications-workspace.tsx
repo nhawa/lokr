@@ -145,7 +145,7 @@ export function ApplicationsWorkspace({ id, jobId, page }: { id?: string; jobId?
     const controller = new AbortController();
     const timer = window.setTimeout(() => { void load(controller.signal); }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [load, page]);
+  }, [load]);
   useEffect(() => { setSelectedJob(jobId || ''); setSelectedVersion(''); setSelectedDraft(''); setNote(''); setSaveError(''); }, [id, jobId]);
   useEffect(() => {
     setDrafts([]); setDraftError('');

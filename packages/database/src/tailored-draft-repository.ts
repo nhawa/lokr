@@ -16,10 +16,11 @@ const summaryFields = {
   blocks: tailoredDrafts.blocks,
 };
 const detailFields = { ...summaryFields, sourceText: tailoredDrafts.sourceText };
-type DraftRow = Omit<typeof tailoredDrafts.$inferSelect, 'ownerId'>;
+type DraftRow = Omit<typeof tailoredDrafts.$inferSelect, 'ownerId' | 'coverLetter'>;
 type DraftSummaryRow = Omit<DraftRow, 'sourceText'>;
-export type TailoredDraftSummary = Omit<DraftSummaryRow, 'createdAt' | 'reviewedAt'> & { createdAt: string; reviewedAt: string | null };
-export type TailoredDraft = TailoredDraftSummary & { sourceText: string };
+type SerializedDraftSummary = Omit<DraftSummaryRow, 'createdAt' | 'reviewedAt'> & { createdAt: string; reviewedAt: string | null };
+export type TailoredDraftSummary = SerializedDraftSummary & { hasCoverLetter: boolean };
+export type TailoredDraft = SerializedDraftSummary & { sourceText: string };
 type CreateDraft = Pick<TailoredDraft, 'jobId' | 'resumeId' | 'resumeVersionId' | 'sourceRevision' | 'model' | 'blocks'>;
 
 function serialize<T extends DraftSummaryRow>(row: T) {
@@ -44,7 +45,7 @@ export class TailoredDraftRepository {
   }
 
   async list(ownerId: string, jobId: string): Promise<TailoredDraftSummary[]> {
-    const rows = await this.database.select(summaryFields).from(tailoredDrafts)
+    const rows = await this.database.select({ ...summaryFields, hasCoverLetter: sql<boolean>`${tailoredDrafts.coverLetter} IS NOT NULL` }).from(tailoredDrafts)
       .where(and(eq(tailoredDrafts.ownerId, ownerId), eq(tailoredDrafts.jobId, jobId)))
       .orderBy(desc(tailoredDrafts.createdAt), desc(tailoredDrafts.id));
     return rows.map(serialize);
@@ -53,6 +54,17 @@ export class TailoredDraftRepository {
   async get(ownerId: string, id: string): Promise<TailoredDraft | null> {
     const [row] = await this.database.select(detailFields).from(tailoredDrafts).where(ownedDraft(ownerId, id));
     return row ? serialize(row) : null;
+  }
+
+  async getCoverLetter(ownerId: string, id: string): Promise<{ text: string | null } | null> {
+    const [row] = await this.database.select({ text: tailoredDrafts.coverLetter }).from(tailoredDrafts).where(ownedDraft(ownerId, id));
+    return row ?? null;
+  }
+
+  async saveCoverLetter(ownerId: string, id: string, text: string): Promise<{ text: string } | null> {
+    const [row] = await this.database.update(tailoredDrafts).set({ coverLetter: text })
+      .where(ownedDraft(ownerId, id)).returning({ id: tailoredDrafts.id });
+    return row ? { text } : null;
   }
 
   async create(ownerId: string, id: string, input: CreateDraft): Promise<TailoredDraft | 'conflict' | 'invalid_evidence' | null> {
