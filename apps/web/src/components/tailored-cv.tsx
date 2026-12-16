@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LoaderCircle } from 'lucide-react';
 import { getStoredOpenAIKey, listAIConnections } from '../lib/ai-connections/client';
 import { getCustomAIConnection, type CustomAIConnection } from '../lib/ai-connections/custom';
 import type { ResumeSummary, ResumeVersionDetail } from '../lib/api-contract/resumes';
@@ -25,6 +26,7 @@ type SourceOptions = { resumes: ResumeSummary[]; openAIModel: string | null; cus
 type Editor = { draft: TailoredDraft } | { input: Omit<CreateTailoredDraftInput, 'blocks'>; sourceText: string; blocks: TailoredBlock[] };
 type Row = { id: number; text: string; label: string; hidden?: boolean; clearEvidence?: boolean; structure?: TailoredBlock['structure']; originalIndex?: number };
 type HistoryEntry = Pick<TailoredDraftSummary, 'id' | 'createdAt' | 'reviewedAt' | 'model' | 'revision'>;
+const generatingDraft = 'Generating draft with AI provider…';
 type Props = {
   jobId: string; description: string; focus: TailoringFocus[]; onFocusChange: (focus: TailoringFocus[]) => void;
   mode?: 'job' | 'studio'; renderJobPicker?: (canSwitch: () => boolean) => ReactNode; onDraftsEmpty?: () => void; coverLetterHref?: string; attachedDraft?: { draftId: string; revision: string } | null;
@@ -191,8 +193,8 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange, mode = 'jo
     const model = sources?.custom?.model ?? sources?.openAIModel;
     if (generationErrors.length || !sources || !model) return;
     if (dirty && !window.confirm('Replace the unsaved tailored CV changes if generation succeeds?')) return;
-    setConsent(false);
-    void perform('Generating draft with AI provider…', async () => {
+    setGenerationAttempted(false);
+    void perform(generatingDraft, async () => {
       const key = sources.custom?.apiKey ?? getStoredOpenAIKey();
       const version = await getVersion(resumeId, versionId);
       if (version.extractionStatus !== 'ready' || version.reviewStatus !== 'reviewed' || !version.content) {
@@ -228,7 +230,7 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange, mode = 'jo
       openEditor({ input: { jobId, resumeId, resumeVersionId: version.id, sourceRevision: version.content.revision, model, consent: true }, sourceText: cv, blocks });
       setGeneratorOpen(false);
       setNotice('Draft generated. Compare it with the source, then save it.');
-    });
+    }).finally(() => setConsent(false));
   }
 
   function save() {
@@ -433,7 +435,7 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange, mode = 'jo
         </> : !busy && <Button type="button" variant="secondary" onClick={openGenerator}>Retry loading CVs and settings</Button>}
         {generationAttempted && generationErrors.length > 0 && <div className="form-error my-3" role="alert"><p>Before generating a draft:</p><ul className="list-disc pl-5">{generationErrors.map(message => <li key={message}>{message}</li>)}</ul></div>}
         <div className="heading-actions">
-          <Button type="button" onClick={generate}>Generate draft</Button>
+          <Button type="button" onClick={generate}>{busy === generatingDraft ? 'Generating draft…' : 'Generate draft'}</Button>
           <Button type="button" variant="secondary" disabled={!!busy} onClick={() => { setGeneratorOpen(false); setConsent(false); setError(''); }}>Cancel generation</Button>
         </div>
         </fieldset>}
@@ -446,7 +448,7 @@ function TailoredCvForJob({ jobId, description, focus, onFocusChange, mode = 'jo
       })}
 
 
-      {busy && <p role="status">{busy}</p>}
+      {busy && <div role="status" className="flex items-start gap-3">{busy === generatingDraft && <LoaderCircle className="mt-0.5 shrink-0 animate-spin motion-reduce:animate-none" size={20} aria-hidden="true" />}<div><p>{busy}</p>{busy === generatingDraft && <p className="text-sm text-neutral-600">This may take a moment. Keep this page open.</p>}</div></div>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
 

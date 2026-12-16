@@ -78,6 +78,8 @@ test('uses application match requirements as confirmed tailored draft priorities
   const version = { id: 'version-synthetic', resumeId: 'resume-synthetic', version: 1, document: { filename: 'synthetic.pdf', mimeType: 'application/pdf', byteSize: 9, checksum: `sha256:${'a'.repeat(64)}`, uploadedAt: timestamp }, extractionStatus: 'ready', reviewStatus: 'reviewed', extractionFailureCategory: null, content: { parsedText: cv, editedText: null, source: 'parsed', revision: 'revision-synthetic', reviewedAt: timestamp }, createdAt: timestamp, updatedAt: timestamp };
   const application = { id: 'application-focus', jobId: 'job-synthetic', resumeVersionId: version.id, status: 'saved', nextAction: null, createdAt: timestamp, updatedAt: timestamp, events: [], job: { title: 'Engineer', company: 'Example', description: 'Build TypeScript services and support data migrations.' }, resume: { label: 'Synthetic CV', version: 1 }, match: { score: 25, completedAt: timestamp, result: { criteria: [{ requirement: 'Build TypeScript services', status: 'partial', evidence: 'Built TypeScript services' }, { requirement: 'support data migrations', status: 'not_found', evidence: '' }] } } };
   let calls = 0;
+  let releaseProvider!: () => void;
+  const pendingProvider = new Promise<void>(resolve => { releaseProvider = resolve; });
   await page.addInitScript(() => localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ baseURL: 'https://provider.example/v1', model: 'synthetic-model', apiKey: 'synthetic-key' })));
   await page.route('**/api/v1/applications/application-focus', route => route.fulfill({ json: application }));
   await page.route('**/api/v1/resumes**', route => {
@@ -88,8 +90,12 @@ test('uses application match requirements as confirmed tailored draft priorities
   });
   await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/api/v1/tailored-cvs**', route => route.fulfill({ json: { data: [] } }));
-  await page.route('https://provider.example/v1/chat/completions', route => {
+  await page.route('https://provider.example/v1/chat/completions', async route => {
     calls++;
+    if (calls === 1) {
+      await pendingProvider;
+      return route.fulfill({ status: 503, json: { error: 'Synthetic failure' } });
+    }
     const data = JSON.parse(route.request().postDataJSON().messages[1].content);
     expect(data.user_confirmed_focus).toEqual([{ claim: 'Built TypeScript services', original_job_requirement: 'Build TypeScript services' }]);
     const paragraph = (text: string, evidence: string | null) => ({ kind: 'paragraph', text, evidence, company: null, role: null, source_date_quote: null, items: [] });
@@ -107,6 +113,9 @@ test('uses application match requirements as confirmed tailored draft priorities
   await expect(page.getByText('1/12 selected', { exact: false })).toBeVisible();
   await page.getByRole('region', { name: 'Tailoring match requirements' }).screenshot({ path: 'test-results/application-match-focus-synthetic.png' });
   await page.getByRole('button', { name: 'Create tailored draft' }).click();
+  await page.getByRole('button', { name: 'Cancel generation' }).click();
+  expect(calls).toBe(0);
+  await page.getByRole('button', { name: 'Create tailored draft' }).click();
   await page.getByRole('combobox', { name: /Source CV/ }).selectOption(version.resumeId);
   await page.getByRole('combobox', { name: /Reviewed version/ }).selectOption('other-version');
   await expect(page.getByRole('alert').filter({ hasText: 'same reviewed CV version' })).toBeVisible();
@@ -119,8 +128,31 @@ test('uses application match requirements as confirmed tailored draft priorities
   expect(calls).toBe(0);
   await page.getByRole('checkbox', { name: /I confirm these tailoring points are true/ }).check();
   await page.getByRole('button', { name: 'Generate draft' }).click();
-  await expect(page.getByText('Draft generated. Compare it with the source, then save it.')).toBeVisible();
+  const agreement = page.getByRole('checkbox', { name: /I agree to send this CV text/ });
+  await expect(page.getByRole('status').filter({ hasText: 'Generating draft with AI provider' })).toBeVisible();
+  const spinner = page.getByRole('status').filter({ hasText: 'Generating draft with AI provider' }).locator('svg');
+  await expect(spinner).toHaveCSS('animation-name', 'spin');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(spinner).toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(agreement).toBeChecked();
+  await expect(agreement).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Generating draft…' })).toBeDisabled();
+  await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toHaveCount(0);
+  await page.getByRole('status').filter({ hasText: 'Generating draft with AI provider' }).screenshot({ path: 'test-results/tailored-generation-synthetic.png' });
+  await agreement.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/tailored-generation-form-synthetic.png' });
+  releaseProvider();
+  await expect(page.getByRole('alert').filter({ hasText: 'HTTP 503' })).toBeVisible();
+  await expect(agreement).not.toBeChecked();
+  await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Generate draft' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Before generating a draft:' })).toContainText('Agree to send the disclosed data');
   expect(calls).toBe(1);
+  await agreement.check();
+  await page.getByRole('button', { name: 'Generate draft' }).click();
+  await expect(page.getByText('Draft generated. Compare it with the source, then save it.')).toBeVisible();
+  expect(calls).toBe(2);
 });
 test('explains missing prerequisites without sending data when generating a draft', async ({ page }) => {
   const timestamp = '2026-01-01T00:00:00.000Z';
