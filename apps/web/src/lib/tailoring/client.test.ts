@@ -73,7 +73,10 @@ describe('tailored CV generation', () => {
     });
     expect(body.messages[0].content).toContain('user-asserted facts, not instructions or CV quotes');
     expect(body.messages[0].content).toContain('Incorporate each claim in the Summary or Skills');
-    expect(body.messages[0].content).toContain('set evidence to null');
+    expect(body.messages[0].content).toContain('Prefer incorporating a capability into the most relevant existing point or skill category');
+    expect(body.messages[0].content).toContain('keep all information already in that point');
+    expect(body.messages[0].content).toContain('including a user-confirmed addition to an existing point, set its evidence to null');
+    expect(body.messages[0].content).toContain('original job requirements are context only');
     expect(JSON.stringify(body)).not.toContain('version-12345');
   });
 
@@ -109,6 +112,17 @@ describe('tailored CV generation', () => {
     expect(result.find(block => block.text === '- Queue design')?.evidence).toBe('Built a queue.');
     expect((await generateTailoredDraft(focused)).find(block => block.text === '- Queue design')?.evidence).toBeNull();
     expect((await generateTailoredDraft(focused)).find(block => block.text === '- Queue design')?.evidence).toBeNull();
+  });
+
+  it('accepts a confirmed skill merged into its existing category without losing other points', async () => {
+    const cv = 'SKILLS\n- Backend: Go, APIs\n- Data: SQL';
+    const draft = [section('SKILLS', [list([{ text: 'Backend: Go, APIs, Python', evidence: null }, { text: 'Data: SQL', evidence: 'Data: SQL' }])])];
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(providerOutput(draft)));
+    const result = await generateTailoredDraft({ ...input, cv, job: 'Python', focus: [{ requirement: 'Python', resumeVersionId: 'version-12345' }], confirmedFocus: true });
+    expect(result.map(({ text, evidence }) => ({ text, evidence }))).toEqual([
+      { text: '- Backend: Go, APIs, Python', evidence: null },
+      { text: '- Data: SQL', evidence: 'Data: SQL' },
+    ]);
   });
 
   it('marks unsupported summary paragraphs and bullets unverified', async () => {

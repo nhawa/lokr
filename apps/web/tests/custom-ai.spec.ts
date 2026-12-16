@@ -87,7 +87,7 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
       { heading: 'Summary', kind: 'section', blocks: [paragraph('Built services.', 'Built TypeScript services')] },
       { heading: 'Experience', kind: 'experience', blocks: [experience('Senior Engineer', '2021 – 2026', 'Built services.'), experience('Engineer', '2019 – 2021', 'Maintained systems.')] },
       { heading: 'Education', kind: 'section', blocks: [paragraph('Example University'), paragraph('Bachelor of Science, 2012 – 2017')] },
-      { heading: 'Skills', kind: 'section', blocks: [{ ...paragraph(''), kind: 'bullet_list', text: null, items: [{ text: 'Go', evidence: 'Go' }, { text: 'SQL', evidence: 'SQL' }, { text: 'Data migrations', evidence: null }] }] },
+      { heading: 'Skills', kind: 'section', blocks: [{ ...paragraph(''), kind: 'bullet_list', text: null, items: [{ text: 'Go', evidence: 'Go' }, { text: 'SQL, Data migrations', evidence: null }] }] },
       { heading: 'Projects', kind: 'section', blocks: [paragraph('Sample project')] },
     ] : [])];
     return route.fulfill({ json: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ sections }) } }] } });
@@ -265,7 +265,7 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
     await expect(page.getByRole('textbox', { name: /^Education/ })).toHaveCount(2);
     await expect(page.getByRole('textbox', { name: /^Education/ }).last()).not.toHaveValue(/2012/);
     await expect(page.getByText('Source date: 2012 – 2017')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Skills', exact: true })).toHaveValue('- Go\n- SQL\n- Data migrations');
+    await expect(page.getByRole('textbox', { name: 'Skills', exact: true })).toHaveValue('- Go\n- SQL, Data migrations');
     await expect(page.getByRole('group', { name: 'Work Experience' }).getByRole('textbox')).toHaveCount(2);
     const experienceBlocks = page.getByRole('group', { name: 'Work Experience' }).locator(':scope > li');
     const multi = experienceBlocks.first();

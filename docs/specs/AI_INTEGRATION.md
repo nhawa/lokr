@@ -36,6 +36,7 @@ CV Match may reconcile bold Markdown markers and whitespace in provider evidence
 
 ## Tailoring
 LLM may suggest rewrites and ordering **without adding unverified claims**. Every concrete employment/education claim must trace to the source CV or explicit user edits. Any suspected new claim goes into an explicit `needs_review` field and must not be silently exported.
+For user-confirmed tailoring points, prefer adding a capability to a relevant existing point or skill category over creating a new bullet. Rephrasing must preserve the original information; additions unsupported by the source quote remain unverified and require review.
 
 The browser sends the reviewed CV text and saved job description directly to the selected provider only after disclosure and explicit consent. Each draft block may cite an exact excerpt of the reviewed CV. An excerpt is not proof that a rewrite is accurate. Blocks without evidence and owner edits require confirmation; the saved draft cannot be exported until the owner reviews the exact saved revision. The source CV is never modified.
 
