@@ -169,13 +169,21 @@ test('selected and adjacent hovered list items retain separate visual states', a
 });
 
 
-test('AI settings disclose unavailable secure configuration without collecting secrets', async ({ page }) => {
+test('AI settings disclose browser-local connections without collecting secrets', async ({ page }) => {
+  await page.route('**/api/v1/codex', route => route.fulfill({ json: { state: 'unavailable', message: 'Runner not configured.' } }));
   await page.goto('/#/settings');
-  await expect(page.getByText(/Use your own API key.*never sent to or stored by the server/)).toBeVisible();
-  await expect(page.getByText('No CV or job data is sent until you explicitly run an AI task.')).toBeVisible();
-  await expect(page.getByLabel('OpenAI API key')).toHaveAttribute('type', 'password');
-  await expect(page.getByRole('button', { name: 'Test saved model' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Run checklist' })).toBeDisabled();
+  await expect(page.getByText(/Add one or more AI connections.*never sent to or retained by the server/)).toBeVisible();
+  await expect(page.getByText(/CLI connections are managed here; running AI tasks through a CLI is not supported yet/)).toBeVisible();
+  await expect(page.getByText('No AI connections yet. Add a BYOK API or CLI connection.')).toBeVisible();
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await expect(page.getByLabel('API key')).toHaveAttribute('type', 'password');
+  await expect(page.getByLabel('API key')).not.toHaveAttribute('placeholder');
+  await page.getByLabel('Connection type').selectOption('cli');
+  await expect(page.getByLabel('Provider', { exact: true })).toHaveValue('codex');
+  await page.getByLabel('Connection name').fill('Local Codex');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await expect(page.getByText('Unavailable · Runner not configured.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run checklist for Local Codex' })).toBeDisabled();
 });
 
 test('saved jobs search filters persisted jobs without showing sample applications', async ({ page }) => {

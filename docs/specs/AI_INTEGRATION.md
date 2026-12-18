@@ -7,6 +7,13 @@
 - `cli`: official CLI installed and authenticated in **runner's** execution environment (e.g., Codex CLI, Claude Code) if documented integration supports it and terms permit. Lokr does not proxy/capture tokens or simulate a first-party web client.
 - `local`: optional Ollama/local inference adapter (P1, not required for first vertical slice).
 
+## Owner-configured AI connections
+- The owner can keep multiple named **AI connections** in browser-local storage: BYOK API connections (`openai`, `openrouter`, `9router`, `custom`) and CLI connections (`codex`). Each entry has an `id`, `name`, `kind`, provider, model/base URL or CLI provider, and test status where applicable.
+- At most one connection is active at a time (`activeId`). AI features send requests only to the active API connection; CLI connections are stored and may be active, but tasks report that CLI execution is not yet supported.
+- API keys remain only in browser-local storage. Adding, editing, activating, and deleting connections never sends keys or connection lists to the server.
+- Feature dialogs disclose the active connection's name and destination (provider/base URL) and reset consent when the active connection changes.
+- Existing single OpenAI metadata (`GET /api/v1/ai-connections`), legacy custom/OpenRouter/9Router local settings, and the legacy CLI preference are migrated once into the browser-local list on first load, preserving custom-over-OpenAI precedence and clearing legacy keys.
+
 **Important:** A subscription to a chat service does not necessarily grant third-party API/automation rights. Validate plan, CLI invocation, auth, headless behavior, structured responses, and licensing/terms separately for each provider. Do not promise Grok or other subscriptions automatically integrate. “Command Code” product name remains unresolved.
 
 ## Provider-independent types (illustrative TypeScript, not a chosen runtime)

@@ -83,14 +83,17 @@ test('interview preparation loads its sources once', async ({ page }) => {
   const count = await mockApi(page);
   await page.goto('/#/interviews');
   await expect(page.getByRole('heading', { name: 'Interview preparation' })).toBeVisible();
-  await expectOne(count, '/api/auth/status', '/api/v1/applications', '/api/v1/ai-connections', '/api/v1/interview-sessions');
+  await expectOne(count, '/api/auth/status', '/api/v1/applications', '/api/v1/interview-sessions');
+  expect(count('/api/v1/ai-connections')).toBe(0);
 });
 
-test('settings loads connection and runner status once', async ({ page }) => {
+test('settings loads the browser-local connection list without server requests', async ({ page }) => {
   const count = await mockApi(page);
   await page.goto('/#/settings');
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await expectOne(count, '/api/auth/status', '/api/v1/ai-connections', '/api/v1/codex');
+  await expectOne(count, '/api/auth/status');
+  expect(count('/api/v1/ai-connections')).toBe(0);
+  expect(count('/api/v1/codex')).toBe(0);
 });
 
 test('application detail loads once and refreshes on navigation', async ({ page }) => {

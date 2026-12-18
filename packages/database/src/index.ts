@@ -5,7 +5,7 @@ export type { DatabaseClient, DatabaseConnection } from './client';
 export { getDatabaseEnvironment } from './env';
 export type { DatabaseEnvironment } from './env';
 export { AIConnectionRepository } from './ai-connection-repository';
-export type { AIConnectionSnapshot, SaveAIConnectionSnapshot, WorkerAIConnectionSnapshot } from './ai-connection-repository';
+export type { AIConnectionSnapshot, WorkerAIConnectionSnapshot } from './ai-connection-repository';
 export { AiMatchTaskRepository } from './ai-match-task-repository';
 export type { AiMatchTaskSnapshot, AiMatchFailureCode } from './ai-match-task-repository';
 export { InterviewSessionRepository } from './interview-session-repository';

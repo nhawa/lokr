@@ -10,7 +10,7 @@ Status based on the current repository; UI prototypes are not counted as complet
 ## 🚧 In progress
 
 - [ ] **CV manager:** upload, version history, extraction status/retry, review and authentication are wired; verify the complete version/correction workflow end-to-end without API mocks. Related: [PRD](docs/PRD.md), [API contract](docs/specs/API_CONTRACT.md), [Data model](docs/specs/DATA_MODEL.md).
-- [ ] **AI connection and matching:** OpenAI, OpenRouter, 9Router, and custom BYOK configuration is browser-local; consented matching stores owner-scoped validated results and evidence. Live-provider matching verification remains open; browser key exposure is an accepted security tradeoff.
+- [ ] **AI connection and matching:** multiple named browser-local BYOK/CLI connections with one active connection are implemented; OpenAI, OpenRouter, 9Router, and custom BYOK requests remain browser-direct. Consented matching stores owner-scoped validated results and evidence. Live-provider matching verification remains open; browser key exposure is an accepted security tradeoff.
 - [ ] **Tailored CV:** file-first drafting, source comparison, review, and PDF export are implemented. Synthetic browser generation with live 9Router and OpenRouter passed with mocked Lokr APIs; a complete live-provider deployment flow remains unverified. Related: [ADR-004](docs/adr/004-resume-workflow.md), [API contract](docs/specs/API_CONTRACT.md).
 - [ ] **Interview preparation:** owner-scoped applications, direct browser BYOK generation with explicit disclosure/consent, exact CV/job evidence validation, persisted sessions and practice answers, and deletion are implemented. Synthetic browser/API/PostgreSQL verification passed with mocked provider output; live OpenAI provider verification remains open. Related: [PRD](docs/PRD.md), [AI integration](docs/specs/AI_INTEGRATION.md).
 - [ ] **CV enrichment:** requests can be queued, but the active worker does not process them; the UI disclosure suggesting active OpenAI processing is inaccurate. Manual local CLI result import requires review and does not run a CLI from Lokr.
@@ -20,6 +20,7 @@ Status based on the current repository; UI prototypes are not counted as complet
 ## ✅ Done
 
 - [x] **ADR-004 — CV workflow:** file-first accepted for the MVP. Related: [ADR-004](docs/adr/004-resume-workflow.md).
+- [x] **ADR-006 — Multiple AI connections:** named browser-local BYOK/CLI list, one globally active connection, one-time legacy migration, and GET-only OpenAI metadata migration source. Synthetic browser/store/API tests passed; live provider calls are not part of this settings verification. Related: [ADR-006](docs/adr/006-ai-connections.md), [AI integration](docs/specs/AI_INTEGRATION.md), [API contract](docs/specs/API_CONTRACT.md).
 
 - [x] **Saved jobs:** create, edit, view and archive manually entered jobs in PostgreSQL; jobs remain separate from applications. Related: [API contract](docs/specs/API_CONTRACT.md).
 

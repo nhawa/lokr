@@ -29,7 +29,7 @@ Lokr aims to make that workflow easier while keeping you in control:
 | **Tailored Resumes** | Implemented: generate from a reviewed CV and saved job, edit and compare with the source, then review and download PDF. |
 | **Interview Preparation** | Implemented: consented CV-grounded questions, evidence, saved sessions, and text practice. |
 | **Dashboard** | Implemented: application counts, recent activity, and outstanding next actions. |
-| **AI Settings** | Implemented: browser-local BYOK for OpenAI, OpenRouter, 9Router, and custom OpenAI-compatible endpoints. |
+| **AI Settings** | Implemented: browser-local list of BYOK and CLI connections (OpenAI, OpenRouter, 9Router, custom OpenAI-compatible endpoints, Codex) with one active connection. |
 | **CV Enrichment** | Incomplete: requests can be queued, but the active worker does not process them. Local CLI results can be imported manually for review. |
 | **Cover Letter** | Implemented: generate an editable letter from a reviewed tailored CV after explicit provider consent and save it with the draft. |
 
@@ -70,7 +70,7 @@ Resume matching, tailoring, and interview preparation call the selected BYOK pro
 
 The separate **AI Runner** does not yet execute AI tasks. An independent, localhost-only Codex checklist in Settings invokes a fixed read-only prompt from the web process when explicitly configured; it is not connected to CV matching, tailoring, or interview preparation. Non-AI and API-based features do not require it.
 
-In Settings → **AI provider (BYOK)**, choose OpenRouter, 9Router, or Custom OpenAI-compatible. For 9Router, enter its base URL ending in `/v1` and a model such as `cx/gpt-6-luna`. 9Router uses JSON-object mode; Lokr validates the response locally. Other custom providers must support JSON-schema responses. The endpoint, model, and key remain in the current browser; requests go directly to that endpoint and require browser CORS. Choose only a provider you trust: it receives the key and task data. HTTPS is required except for local loopback addresses. Select OpenAI and activate its saved connection to switch back.
+In Settings → **AI providers**, add one or more named BYOK connections (OpenAI, OpenRouter, 9Router, or a custom OpenAI-compatible endpoint) or CLI connections (Codex). One connection is active for all AI tasks at a time; activating another switches the active provider. Connections, API keys, and the active selection stay in the current browser only. For 9Router, enter its base URL ending in `/v1` and a model such as `cx/gpt-6-luna`. 9Router uses JSON-object mode; Lokr validates the response locally. Other custom providers must support JSON-schema responses. Requests go directly from the browser to the active endpoint and require browser CORS. Choose only a provider you trust: it receives the key and task data. HTTPS is required except for local loopback addresses. CLI connections can be stored and activated, but AI tasks still require an active BYOK connection until the CLI runner executes tasks.
 
 CV Match failures are recorded in the app's server log with a task ID, failure code, and, when available, a diagnostic category. The log contains no CV text, job description, API key, or provider response. In Compose, inspect it with `docker compose --env-file .env -f deploy/self-hosted/compose.yaml logs --timestamps app`. Docker rotates the app's log files at 10 MB, retaining up to three files; logs are removed when the container is removed or recreated. Older failures cannot gain diagnostics retroactively.
 

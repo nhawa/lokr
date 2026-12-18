@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+import { seedActiveAPIConnection } from './helpers/ai-connections';
+
 const jobs = [
   { id: 'job-a', title: 'Backend Engineer', company: 'Example Labs', description: 'Build reliable services.', archived: true },
   { id: 'job-b', title: 'Platform Engineer', company: 'Example Group', description: 'Support platform work.', archived: false },
@@ -77,7 +79,7 @@ test('stale export stays open and closing invalidates a pending cover letter', a
   };
   const { promise: received, resolve: requestReceived } = Promise.withResolvers<void>();
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ baseURL: 'https://provider.example/v1', model: 'synthetic-model', apiKey: 'synthetic-key' })));
+  await seedActiveAPIConnection(page, { provider: 'custom', baseURL: 'https://provider.example/v1', model: 'synthetic-model', apiKey: 'synthetic-key' });
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
   await page.route('**/api/v1/tailored-cvs**', route => {
@@ -175,9 +177,7 @@ test('generates an editable letter only after explicit consent', async ({ page }
   let calls = 0;
   let savedLetter: string | null = null;
   let failSave = true;
-  await page.addInitScript(() => {
-    localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ baseURL: 'https://provider.example/v1', model: 'synthetic-model', apiKey: 'synthetic-key' }));
-  });
+  await seedActiveAPIConnection(page, { provider: 'custom', baseURL: 'https://provider.example/v1', model: 'synthetic-model', apiKey: 'synthetic-key' });
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
   await page.route('**/api/v1/tailored-cvs**', route => {
@@ -227,8 +227,10 @@ test('generates an editable letter only after explicit consent', async ({ page }
   await dialog.getByLabel('Cover letter approach (optional)').fill('Use a short, direct opening.');
   await dialog.getByRole('checkbox').check();
   await page.evaluate(() => {
-    const value = JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!);
-    localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ ...value, model: 'changed-model' }));
+    const state = JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!);
+    const active = state.connections.find((connection: { id: string }) => connection.id === state.activeId);
+    active.model = 'changed-model';
+    localStorage.setItem('lokr.ai.connections.v1', JSON.stringify(state));
   });
   await dialog.getByRole('button', { name: 'Generate cover letter' }).click();
   await expect(dialog.getByRole('alert')).toContainText('settings changed');

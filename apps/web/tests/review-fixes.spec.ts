@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { seedActiveAPIConnection } from './helpers/ai-connections';
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
 });
@@ -28,10 +30,9 @@ test('interview preparation uses a real application, consented provider data and
   const session = { id: 'interview_test_1', applicationId: application.id, model: 'synthetic-model', result, answers: [''], createdAt: timestamp };
   let savedPayload: unknown;
   let savedAnswersPayload: unknown;
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await seedActiveAPIConnection(page, { provider: 'openai', model: 'synthetic-model', apiKey: 'synthetic-key' });
   await page.route('**/api/v1/applications', route => route.fulfill({ json: { data: [application] } }));
   await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [{ id: 'job_test_1', title: 'Engineer', company: 'Example', description: jobDescription }] } }));
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ id: 'connection_1', kind: 'api', provider: 'openai', model: 'synthetic-model', isDefault: true, lastTestedAt: null, lastTestStatus: null }] } }));
   await page.route('**/api/v1/interview-sessions', async route => {
     if (route.request().method() === 'POST') {
       savedPayload = route.request().postDataJSON();
@@ -72,6 +73,7 @@ test('interview preparation uses a real application, consented provider data and
   await page.screenshot({ path: 'test-results/interview-preparation.png', fullPage: true });
 });
 
+  await page.getByRole('checkbox', { name: /I consent/ }).check();
 test('a dropped file can be validated and added to the session', async ({ page }) => {
   await page.route('**/api/v1/resumes**', async route => {
     const path = new URL(route.request().url()).pathname;

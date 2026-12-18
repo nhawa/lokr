@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { seedActiveAPIConnection } from './helpers/ai-connections';
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
 });
@@ -80,7 +82,7 @@ test('uses application match requirements as confirmed tailored draft priorities
   let calls = 0;
   let releaseProvider!: () => void;
   const pendingProvider = new Promise<void>(resolve => { releaseProvider = resolve; });
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ baseURL: 'https://provider.example/v1', model: 'synthetic-model', apiKey: 'synthetic-key' })));
+  await seedActiveAPIConnection(page, { provider: 'custom', baseURL: 'https://provider.example/v1', model: 'synthetic-model', apiKey: 'synthetic-key' });
   await page.route('**/api/v1/applications/application-focus', route => route.fulfill({ json: application }));
   await page.route('**/api/v1/resumes**', route => {
     const path = new URL(route.request().url()).pathname;
@@ -88,7 +90,6 @@ test('uses application match requirements as confirmed tailored draft priorities
     if (path.endsWith('/versions')) return route.fulfill({ json: { data: [version, { ...version, id: 'other-version', version: 2 }] } });
     return route.fulfill({ json: { data: [{ id: version.resumeId, label: 'Synthetic CV' }], page: { nextCursor: null } } });
   });
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/api/v1/tailored-cvs**', route => route.fulfill({ json: { data: [] } }));
   await page.route('https://provider.example/v1/chat/completions', async route => {
     calls++;
@@ -160,7 +161,6 @@ test('explains missing prerequisites without sending data when generating a draf
   let providerCalls = 0;
   await page.route('**/api/v1/applications/missing-inputs', route => route.fulfill({ json: application }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/api/v1/tailored-cvs**', route => route.fulfill({ json: { data: [] } }));
   await page.route('**/chat/completions', route => { providerCalls++; return route.abort(); });
   await page.goto('/#/applications/missing-inputs/tailored-cv');
@@ -170,7 +170,6 @@ test('explains missing prerequisites without sending data when generating a draf
   await generate.click();
   const validation = page.getByRole('alert').filter({ hasText: 'Before generating a draft:' });
   await expect(validation).toContainText('Choose a source CV.');
-  await expect(validation).toContainText('Configure an AI model and browser key');
   await expect(validation).toContainText('Save a job description');
   expect(providerCalls).toBe(0);
 });
@@ -398,7 +397,7 @@ test('opens tailored CV and cover letter as separate application pages', async (
   let savedLetter: string | null = null;
   let letterGets = 0;
   page.on('request', request => { if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/cover-letter')) letterGets++; });
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ baseURL: 'https://provider.example/v1', model: 'synthetic', apiKey: 'synthetic-key' })));
+  await seedActiveAPIConnection(page, { provider: 'custom', baseURL: 'https://provider.example/v1', model: 'synthetic', apiKey: 'synthetic-key' });
   await page.route('**/api/v1/applications/application-synthetic', route => route.fulfill({ json: application }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
   await page.route('**/api/v1/tailored-cvs**', route => {
@@ -596,12 +595,11 @@ test('selects a different reviewed CV for application CV Match and returns to th
   let task = { ...saved, id: 'match-new', resumeId: alternate.resumeId, resumeVersionId: alternate.id, resumeLabel: 'Alternate CV', status: 'pending', score: null as number | null, result: null as { criteria: typeof criteria } | null };
   let providerCalls = 0;
   let created = false;
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await seedActiveAPIConnection(page, { provider: 'openai', model: 'test-model', apiKey: 'synthetic-key' });
   await page.route('**/api/v1/applications/application-match', route => route.fulfill({ json: application }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [{ id: version.resumeId, label: 'Synthetic source CV' }, { id: alternate.resumeId, label: 'Alternate CV' }], page: { nextCursor: null } } }));
   await page.route('**/api/v1/resumes/resume-source/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [version, otherVersion] } : version }));
   await page.route('**/api/v1/resumes/resume-alternate/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [alternate] } : alternate }));
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ model: 'test-model', isDefault: true }] } }));
   await page.route('**/api/v1/ai-match-tasks**', route => {
     const request = route.request();
     if (request.method() === 'POST') {
@@ -671,12 +669,11 @@ for (const state of ['missing', 'unreviewed'] as const) test(`application CV Mat
   const alternate = { ...version, id: 'version-alternate', resumeId: 'resume-alternate', reviewStatus: 'reviewed' };
   let providerCalls = 0;
   let taskCalls = 0;
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await seedActiveAPIConnection(page, { provider: 'openai', model: 'test-model', apiKey: 'synthetic-key' });
   await page.route('**/api/v1/applications/application-unavailable', route => route.fulfill({ json: application }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [...(state === 'missing' ? [] : [{ id: version.resumeId, label: 'Synthetic source CV' }]), { id: alternate.resumeId, label: 'Alternate CV' }], page: { nextCursor: null } } }));
   await page.route('**/api/v1/resumes/resume-source/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [version] } : version }));
   await page.route('**/api/v1/resumes/resume-alternate/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [alternate] } : alternate }));
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ model: 'test-model', isDefault: true }] } }));
   await page.route('**/api/v1/ai-match-tasks**', route => {
     if (route.request().method() !== 'GET') taskCalls++;
     return route.fulfill({ json: { data: [] } });

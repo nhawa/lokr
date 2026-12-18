@@ -94,26 +94,22 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
   });
   if (live) page.on('request', request => { if (request.url() === `${baseURL}/chat/completions`) providerCalls++; });
   await page.goto('/#/settings');
-  await page.getByLabel('AI provider', { exact: true }).selectOption(provider);
-  if (provider !== 'openrouter') await page.getByLabel('Custom provider base URL').fill(baseURL);
-  await page.getByLabel('Custom provider model').fill(model);
-  await page.getByLabel('Custom provider API key').fill(apiKey!);
-  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
-  await page.getByRole('button', { name: 'Save and activate' }).click();
-  await expect(page.getByText('Custom provider activated in this browser. AI tasks will ask for consent before sending data.')).toBeVisible();
-  expect((await page.getByRole('region', { name: 'AI provider (BYOK)' }).boundingBox())?.width).toBeGreaterThan(400);
-  await page.screenshot({ path: `test-results/byok-${provider}-${live ? 'live' : 'mock'}.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await page.getByLabel('Provider', { exact: true }).selectOption(provider);
+  if (provider !== 'openrouter') await page.getByLabel('Base URL').fill(baseURL);
+  await page.getByLabel('Connection name').fill(`${provider} synthetic`);
+  await page.getByLabel('Model').fill(model);
+  await page.getByLabel('API key').fill(apiKey!);
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await expect(page.getByText('Connection added. Activate it to use it for AI tasks.')).toBeVisible();
+  await page.getByRole('button', { name: `Activate ${provider} synthetic` }).click();
+  await expect(page.getByText('Connection activated.')).toBeVisible();
+  expect((await page.getByRole('region', { name: 'AI providers' }).boundingBox())?.width).toBeGreaterThan(400);
+  await page.screenshot({ path: `test-results/ai-connections-${provider}-${live ? 'live' : 'mock'}.png`, fullPage: true });
   await page.reload();
-  await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue(provider);
-  await page.getByLabel('AI provider', { exact: true }).selectOption(provider === 'openrouter' ? 'custom' : 'openrouter');
-  await expect(page.getByText(`The existing provider at ${baseURL} remains active until you save these settings.`)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Clear custom provider' })).toBeDisabled();
-  if (provider === 'openrouter') await page.getByLabel('Custom provider base URL').fill('https://another.example/v1');
-  await page.getByLabel('Custom provider model').fill(model);
-  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
-  await page.getByRole('button', { name: 'Save and activate' }).click();
-  await expect(page.getByText('Enter a valid API key.')).toBeVisible();
-  await page.getByLabel('AI provider', { exact: true }).selectOption(provider);
+  await expect(page.getByText('Active connection:', { exact: false })).toContainText(`${provider} synthetic`);
+  await expect(page.getByRole('region', { name: 'AI providers' })).toContainText(baseURL);
+  await expect(page.getByRole('region', { name: 'AI providers' })).toContainText(model);
   await page.goto(`/#/jobs/${jobId}`);
   if (!live && provider === 'custom') {
     await page.getByText('Match details').click();
@@ -194,17 +190,19 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
   }
   if (provider === '9router') {
     await page.evaluate(() => {
-      const value = JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!);
-      delete value.responseFormat;
-      localStorage.setItem('lokr.ai.custom.connection', JSON.stringify(value));
+      const state = JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!);
+      const active = state.connections.find((connection: { id: string }) => connection.id === state.activeId);
+      delete active.responseFormat;
+      localStorage.setItem('lokr.ai.connections.v1', JSON.stringify(state));
     });
     await page.getByRole('button', { name: 'Generate draft' }).click();
-    await expect(page.getByText('AI provider settings changed. Review the destination and consent again.')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Saved AI connections are invalid' })).toBeVisible();
     expect(providerCalls).toBe(0);
     await page.evaluate(() => {
-      const value = JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!);
-      value.responseFormat = 'json_object';
-      localStorage.setItem('lokr.ai.custom.connection', JSON.stringify(value));
+      const state = JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!);
+      const active = state.connections.find((connection: { id: string }) => connection.id === state.activeId);
+      active.responseFormat = 'json_object';
+      localStorage.setItem('lokr.ai.connections.v1', JSON.stringify(state));
     });
     await page.getByRole('button', { name: 'Cancel generation' }).click();
     await page.getByRole('button', { name: 'Create tailored draft' }).click();
@@ -340,7 +338,7 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
     await page.getByRole('button', { name: 'Shorter', exact: true }).click();
     await expect(page.getByRole('textbox', { name: 'Rewrite direction' })).toHaveValue('Shorter');
     await expect(page.getByRole('button', { name: 'Generate suggestion' })).toBeDisabled();
-    await page.getByRole('checkbox', { name: 'I agree to send this data to the selected provider for this suggestion.' }).check();
+    await page.getByRole('checkbox', { name: /I agree to send this data to custom synthetic for this suggestion/ }).check();
     await page.getByRole('button', { name: 'Generate suggestion' }).click();
     await expect(page.getByRole('textbox', { name: 'Suggested rewrite' })).toHaveValue('Built TypeScript services.');
     await expect(page.getByRole('textbox', { name: 'Summary', exact: true })).toHaveValue('Built services.');
@@ -359,55 +357,138 @@ for (const provider of ['openrouter', 'custom', '9router'] as const) test(`${pro
   await page.screenshot({ path: `test-results/custom-ai-${live ? 'live' : 'mock'}.png`, fullPage: true });
 });
 
-test('switches back to the saved OpenAI connection only after activation', async ({ page }) => {
+test('migrates legacy settings into named connections and switches activation explicitly', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-openai-key');
     localStorage.setItem('lokr.ai.custom.connection', JSON.stringify({ baseURL: 'https://openrouter.ai/api/v1', model: 'vendor/model', apiKey: 'synthetic-router-key' }));
+    localStorage.setItem('lokr.cli-provider', 'codex');
+  });
+  let keySentToServer = false;
+  page.on('request', request => {
+    if (new URL(request.url()).hostname === '127.0.0.1' &&
+      `${request.url()} ${JSON.stringify(request.headers())} ${request.postData() ?? ''}`.includes('synthetic-')) keySentToServer = true;
   });
   await page.route('**/api/**', route => route.fulfill({ status: 500, json: { detail: 'Unexpected API request in isolated test' } }));
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ id: 'connection_1', kind: 'api', provider: 'openai', model: 'gpt-4.1-mini', isDefault: true }] } }));
+  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ id: 'connection_1', kind: 'api', provider: 'openai', model: 'gpt-4.1', isDefault: true }] } }));
   await page.route('**/api/v1/codex', route => route.fulfill({ json: { state: 'unavailable', message: 'Runner unavailable.' } }));
   await page.goto('/#/settings');
-  await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue('openrouter');
-  await page.getByLabel('AI provider', { exact: true }).selectOption('openai');
-  await expect(page.getByText('Another provider remains active until you save or activate OpenAI.')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('lokr.ai.custom.connection'))).not.toBeNull();
-  await page.getByRole('button', { name: 'Use saved OpenAI connection' }).click();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('lokr.ai.custom.connection'))).toBeNull();
-  await expect(page.getByText('OpenAI activated in this browser.')).toBeVisible();
+  await expect(page.getByText('Active connection:', { exact: false })).toContainText('OpenRouter');
+  for (const name of ['OpenRouter', 'OpenAI', 'Codex']) await expect(page.getByRole('heading', { level: 3, name })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI providers' })).toContainText('gpt-4.1');
+  expect(await page.evaluate(() => ({
+    legacyOpenAI: localStorage.getItem('lokr.ai.openai.api-key'),
+    legacyCustom: localStorage.getItem('lokr.ai.custom.connection'),
+    legacyCli: localStorage.getItem('lokr.cli-provider'),
+  }))).toEqual({ legacyOpenAI: null, legacyCustom: null, legacyCli: null });
+  await page.getByRole('button', { name: 'Activate OpenAI' }).click();
+  await expect(page.getByText('Active connection:', { exact: false })).toContainText('OpenAI');
+  await expect(page.locator('li').filter({ has: page.getByRole('heading', { name: 'OpenAI' }) }).getByText('Active', { exact: true })).toBeVisible();
+  await expect(page.locator('li').filter({ has: page.getByRole('heading', { name: 'OpenRouter' }) }).getByText('Active', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!).connections.map((item: { provider: string }) => item.provider))).toEqual(['openrouter', 'openai', 'codex']);
+  expect(keySentToServer).toBe(false);
+  await page.screenshot({ path: 'test-results/ai-connections-migrated.png', fullPage: true });
 });
 
-test('shows a masked indicator only for a saved key and allows replacing or clearing it', async ({ page }) => {
+test('manages multiple BYOK and CLI connections browser-locally with edit, key masking, test, and delete', async ({ page }) => {
+  let keySentToServer = false;
+  const aiConnectionMethods: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.hostname === '127.0.0.1') {
+      if (url.pathname === '/api/v1/ai-connections') aiConnectionMethods.push(request.method());
+      if (`${request.url()} ${JSON.stringify(request.headers())} ${request.postData() ?? ''}`.includes('synthetic-')) keySentToServer = true;
+    }
+  });
   await page.route('**/api/**', route => route.fulfill({ status: 500, json: { detail: 'Unexpected API request in isolated test' } }));
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
   await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [] } }));
-  await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
-  await page.route('**/api/v1/codex', route => route.fulfill({ json: { state: 'unavailable', message: 'Isolated test' } }));
+  await page.route('**/api/v1/codex', route => route.fulfill({ json: { state: 'unavailable', message: 'Runner unavailable.' } }));
+  await page.route('https://api.openai.com/v1/models/gpt-4.1-mini', route => route.fulfill({ json: { id: 'gpt-4.1-mini' } }));
   await page.goto('/#/settings');
-  await page.getByLabel('AI provider', { exact: true }).selectOption('9router');
-  const key = page.getByLabel('Custom provider API key');
-  await expect(key).not.toHaveAttribute('placeholder');
-  await page.getByLabel('Custom provider base URL').fill('https://provider.example/v1');
-  await page.getByLabel('Custom provider model').fill('cx/gpt-6-luna');
-  await key.fill('synthetic-original-key');
-  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
-  await page.getByRole('button', { name: 'Save and activate' }).click();
-  await expect(key).toHaveAttribute('placeholder', '••••••••••••');
-  await expect(key).toHaveValue('');
-  await page.reload();
-  await expect(page.getByLabel('AI provider', { exact: true })).toHaveValue('9router');
-  await expect(key).toHaveAttribute('placeholder', '••••••••••••');
+  await expect(page.getByText('No AI connections yet. Add a BYOK API or CLI connection.')).toBeVisible();
+  await expect(page.getByText('No active connection. Activate one before running AI tasks.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await page.getByLabel('Provider', { exact: true }).selectOption('9router');
+  await page.getByLabel('Connection name').fill('Router');
+  await page.getByLabel('Base URL').fill('https://provider.example/v1');
+  await page.getByLabel('Model').fill('cx/gpt-6-luna');
+  const firstKey = page.getByLabel('API key');
+  await expect(firstKey).not.toHaveAttribute('placeholder');
+  await firstKey.fill('synthetic-original-key');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await expect(page.getByText('Connection added. Activate it to use it for AI tasks.')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!).activeId)).toBeNull();
+
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await page.getByLabel('Connection name').fill('Work OpenAI');
+  await page.getByLabel('Model').fill('gpt-4.1-mini');
+  await page.getByLabel('API key').fill('synthetic-openai-key');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await page.getByLabel('Connection type').selectOption('cli');
+  await page.getByLabel('Connection name').fill('Local Codex');
+  await page.getByRole('button', { name: 'Save connection' }).click();
+  await expect(page.getByText('Unavailable · Runner unavailable.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run checklist for Local Codex' })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Activate Router' }).click();
+  expect(await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!);
+    return state.connections.find((item: { id: string }) => item.id === state.activeId).name;
+  })).toBe('Router');
+  await expect(page.locator('li').filter({ has: page.getByRole('heading', { name: 'Router' }) }).getByText('Active', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Router' }).click();
+  const maskedKey = page.getByLabel('API key');
+  await expect(maskedKey).toHaveAttribute('placeholder', '••••••••••••');
+  await expect(maskedKey).toHaveValue('');
+  await expect(page.getByLabel('Provider', { exact: true })).toBeDisabled();
+  await page.getByLabel('Connection name').fill('Renamed Router');
+  await page.getByLabel('Model').fill('cx/another-model');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Connection updated.')).toBeVisible();
+  const edited = await page.evaluate(() => {
+    const state = JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!);
+    const active = state.connections.find((item: { id: string }) => item.id === state.activeId);
+    return { name: active.name, apiKey: active.apiKey, model: active.model, activeId: state.activeId as string };
+  });
+  expect(edited).toMatchObject({ name: 'Renamed Router', apiKey: 'synthetic-original-key', model: 'cx/another-model' });
+  expect(edited.activeId).toBeTruthy();
+  await page.screenshot({ path: 'test-results/ai-connections-list.png', fullPage: true });
+
+  await page.getByRole('button', { name: 'Edit Renamed Router' }).click();
+  await page.getByLabel('API key').fill('synthetic-replacement-key');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!).connections.find((item: { name: string }) => item.name === 'Renamed Router').apiKey)).toBe('synthetic-replacement-key');
+
+  await page.getByRole('button', { name: 'Test Work OpenAI' }).click();
+  await expect(page.getByText('Connection test passed for Work OpenAI. No CV or job data was sent.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'AI providers' })).toContainText('Test passed in this browser');
   await page.screenshot({ path: 'test-results/saved-key-mask.png', fullPage: true });
-  await page.getByLabel('Custom provider model').fill('cx/another-model');
-  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
-  await page.getByRole('button', { name: 'Save and activate' }).click();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!).apiKey)).toBe('synthetic-original-key');
-  await key.fill('synthetic-replacement-key');
-  await page.getByLabel('I understand and want to activate these custom provider settings.').check();
-  await page.getByRole('button', { name: 'Save and activate' }).click();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.custom.connection')!).apiKey)).toBe('synthetic-replacement-key');
-  await page.getByRole('button', { name: 'Clear custom provider' }).click();
-  await expect(key).not.toHaveAttribute('placeholder');
-  expect(await page.evaluate(() => localStorage.getItem('lokr.ai.custom.connection'))).toBeNull();
+
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Delete Renamed Router' }).click();
+  await expect(page.getByText('Connection deleted.')).toBeVisible();
+  await expect(page.getByText('No active connection. Activate one before running AI tasks.')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!))).toMatchObject({ activeId: null });
+  expect(keySentToServer).toBe(false);
+  expect(aiConnectionMethods.every(method => method === 'GET')).toBe(true);
+});
+
+test('fails closed on corrupt saved connections and clears them from Settings', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('lokr.ai.connections.v1', 'not-json'));
+  await page.route('**/api/**', route => route.fulfill({ status: 500, json: { detail: 'Unexpected API request in isolated test' } }));
+  await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
+  await page.route('**/api/v1/codex', route => route.fulfill({ json: { state: 'unavailable', message: 'Runner unavailable.' } }));
+  await page.goto('/#/settings');
+  await expect(page.getByRole('alert').filter({ hasText: 'Saved AI connections are invalid' })).toContainText('Clear them in Settings');
+  await expect(page.getByRole('button', { name: 'Add connection' })).toHaveCount(0);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Clear saved AI connections' }).click();
+  await expect(page.getByText('Saved AI connections cleared. Add a connection to use AI tasks again.')).toBeVisible();
+  await expect(page.getByText('No AI connections yet. Add a BYOK API or CLI connection.')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('lokr.ai.connections.v1')!))).toEqual({ activeId: null, connections: [] });
 });

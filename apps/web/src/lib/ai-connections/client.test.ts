@@ -1,19 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getStoredOpenAIKey, listAIConnections, saveOpenAIConnection, testAIConnection } from './client';
-
-const values = new Map<string, string>();
-const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+import * as client from './client';
+import { listAIConnections, testOpenAIConnection } from './client';
 
 afterEach(() => {
-  values.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-describe('AI connection browser client', () => {
-  it('returns only server-safe connection metadata', async () => {
-    vi.stubGlobal('window', { localStorage: storage });
+describe('AI connection server metadata client', () => {
+  it('reads only server-safe OpenAI metadata for legacy migration', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ data: [{ id: 'connection_1', kind: 'api', provider: 'openai', model: 'gpt-4.1-mini', isDefault: true, lastTestedAt: null, lastTestStatus: null }] }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -25,28 +21,15 @@ describe('AI connection browser client', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/ai-connections');
   });
 
-  it('keeps a key in browser storage and sends only metadata to the server', async () => {
-    vi.stubGlobal('window', { localStorage: storage });
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'connection_1', kind: 'api', provider: 'openai', model: 'gpt-4.1-mini', isDefault: true, lastTestedAt: null, lastTestStatus: null }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await saveOpenAIConnection({ model: 'gpt-4.1-mini', apiKey: 'sk-test-secret', privacyConsent: true });
-
-    const init = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(init.method).toBe('PUT');
-    expect(new Headers(init.headers).get('x-lokr-owner-id')).toBeNull();
-    expect(init.body).toBe(JSON.stringify({ provider: 'openai', model: 'gpt-4.1-mini' }));
-    expect(init.body).not.toContain('sk-test-secret');
-    expect(getStoredOpenAIKey()).toBe('sk-test-secret');
+  it('exposes no client write helper', () => {
+    expect('saveOpenAIConnection' in client).toBe(false);
   });
 
   it('tests the saved model directly with OpenAI without sending document data', async () => {
-    vi.stubGlobal('window', { localStorage: storage });
-    storage.setItem('lokr.ai.openai.api-key', 'sk-test-secret');
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ id: 'gpt-4.1-mini' }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await testAIConnection('gpt-4.1-mini');
+    await testOpenAIConnection({ model: 'gpt-4.1-mini', apiKey: 'sk-test-secret' });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -56,38 +39,33 @@ describe('AI connection browser client', () => {
     expect(init.credentials).toBe('omit');
   });
 
-  it('does not call OpenAI without a locally saved key', async () => {
-    vi.stubGlobal('window', { localStorage: storage });
+  it('does not call OpenAI without a key', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(testAIConnection('gpt-4.1-mini')).rejects.toThrow('No OpenAI API key is saved');
+    await expect(testOpenAIConnection({ model: 'gpt-4.1-mini', apiKey: '  ' })).rejects.toThrow('No OpenAI API key is saved');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('never exposes provider or network error details', async () => {
-    vi.stubGlobal('window', { localStorage: storage });
-    storage.setItem('lokr.ai.openai.api-key', 'sk-test-secret');
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('sk-test-secret', { status: 401 }))
       .mockRejectedValueOnce(new Error('sk-test-secret'));
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(testAIConnection('gpt-4.1-mini')).rejects.toThrow('OpenAI rejected the API key.');
-    await expect(testAIConnection('gpt-4.1-mini')).rejects.toThrow('Could not reach OpenAI from this browser');
+    await expect(testOpenAIConnection({ model: 'gpt-4.1-mini', apiKey: 'sk-test-secret' })).rejects.toThrow('OpenAI rejected the API key.');
+    await expect(testOpenAIConnection({ model: 'gpt-4.1-mini', apiKey: 'sk-test-secret' })).rejects.toThrow('Could not reach OpenAI from this browser');
   });
 
   it('aborts a stalled provider request after the timeout', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('window', { localStorage: storage });
-    storage.setItem('lokr.ai.openai.api-key', 'sk-test-secret');
     vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
       const { promise, reject } = Promise.withResolvers<Response>();
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
       return promise;
     }));
 
-    const result = expect(testAIConnection('gpt-4.1-mini')).rejects.toThrow('timed out');
+    const result = expect(testOpenAIConnection({ model: 'gpt-4.1-mini', apiKey: 'sk-test-secret' })).rejects.toThrow('timed out');
     await vi.advanceTimersByTimeAsync(15_000);
     await result;
   });

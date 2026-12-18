@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { seedActiveAPIConnection } from './helpers/ai-connections';
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [], page: { nextCursor: null } } }));
@@ -192,12 +194,11 @@ test('shows saved match evidence and deletes it from history', async ({ page }) 
 });
 
 test('saves a consented browser-direct match and reloads its result', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await seedActiveAPIConnection(page, { provider: 'openai', model: 'test-model', apiKey: 'synthetic-key' });
   await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [{ id: 'job_12345678', title: 'Engineer', company: 'Example', description: 'Requires TypeScript', sourceUrl: '' }] } }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [{ id: 'resume_12345678', label: 'Synthetic CV' }], page: { nextCursor: null } } }));
   const version = { id: 'version_12345678', version: 1, extractionStatus: 'ready', reviewStatus: 'reviewed', document: { filename: 'synthetic.pdf' }, content: { source: 'owner_edit', editedText: 'Built TypeScript services' } };
   await page.route('**/api/v1/resumes/resume_12345678/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [version] } : version }));
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ model: 'test-model', isDefault: true }] } }));
   const criteria = [{ requirement: 'TypeScript', status: 'supported', evidence: 'TypeScript services' }, { requirement: 'Requires', status: 'supported', evidence: 'An invented achievement' }];
   const accepted = [criteria[0], { requirement: 'Requires', status: 'unclear', evidence: '', evidenceIssue: 'unverified_provider_quote' }];
   await page.route('https://api.openai.com/v1/chat/completions', route => route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ criteria }) } }] } }));
@@ -240,12 +241,11 @@ test('saves a consented browser-direct match and reloads its result', async ({ p
 });
 
 test('explains an invalid provider job quote without exposing the response', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('lokr.ai.openai.api-key', 'synthetic-key'));
+  await seedActiveAPIConnection(page, { provider: 'openai', model: 'test-model', apiKey: 'synthetic-key' });
   await page.route('**/api/v1/jobs', route => route.fulfill({ json: { data: [{ id: 'job_12345678', title: 'Engineer', company: 'Example', description: 'Requires TypeScript', sourceUrl: '' }] } }));
   await page.route('**/api/v1/resumes', route => route.fulfill({ json: { data: [{ id: 'resume_12345678', label: 'Synthetic CV' }], page: { nextCursor: null } } }));
   const version = { id: 'version_12345678', version: 1, extractionStatus: 'ready', reviewStatus: 'reviewed', document: { filename: 'synthetic.pdf' }, content: { source: 'owner_edit', editedText: 'Built TypeScript services' } };
   await page.route('**/api/v1/resumes/resume_12345678/versions**', route => route.fulfill({ json: route.request().url().endsWith('/versions') ? { data: [version] } : version }));
-  await page.route('**/api/v1/ai-connections', route => route.fulfill({ json: { data: [{ model: 'test-model', isDefault: true }] } }));
   await page.route('**/api/v1/tailored-cvs**', route => route.fulfill({ json: { data: [] } }));
   await page.route('https://api.openai.com/v1/chat/completions', route => route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ criteria: [{ requirement: 'private fabricated requirement', status: 'supported', evidence: 'TypeScript' }] }) } }] } }));
   const task = { id: 'task_12345678', jobId: 'job_12345678', resumeId: 'resume_12345678', resumeVersionId: 'version_12345678', jobTitle: 'Engineer', jobCompany: 'Example', resumeLabel: 'Synthetic CV', resumeVersion: 1, model: 'test-model', status: 'pending', score: null, result: null, failureCode: null, createdAt: '2026-01-01T00:00:00Z', completedAt: null, failedAt: null };

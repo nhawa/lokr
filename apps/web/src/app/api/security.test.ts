@@ -6,7 +6,7 @@ vi.mock('../../lib/auth/server', () => ({
 }));
 
 import { POST as pdf } from './resume-pdf/route';
-import { GET as connections, PUT as saveConnection } from './v1/ai-connections/route';
+import { GET as connections } from './v1/ai-connections/route';
 import { GET as codexStatus, POST as codexRun } from './v1/codex/route';
 import { POST as createJob } from './v1/cv-enrichment-jobs/route';
 import { POST as cancelJob } from './v1/cv-enrichment-jobs/[jobId]/cancel/route';
@@ -24,7 +24,7 @@ import { POST as review } from './v1/resumes/[resumeId]/versions/[versionId]/rev
 
 const context = { params: Promise.resolve({ resumeId: 'resume_12345678', versionId: 'version_12345678', artifactId: 'artifact_12345678', jobId: 'job_12345678' }) };
 const routes: ReadonlyArray<readonly [string, string, (request: Request, ctx: typeof context) => Promise<Response>]> = [
-  ['pdf', 'POST', pdf], ['connections', 'GET', connections], ['save connection', 'PUT', saveConnection],
+  ['pdf', 'POST', pdf], ['connections', 'GET', connections],
   ['codex status', 'GET', codexStatus], ['codex run', 'POST', codexRun], ['create job', 'POST', createJob],
   ['cancel job', 'POST', cancelJob], ['manifest', 'POST', manifest], ['local import', 'POST', localImport],
   ['resumes', 'GET', resumes], ['create resume', 'POST', createResume], ['versions', 'GET', versions],

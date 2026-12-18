@@ -26,7 +26,7 @@ Supported codes: `malformed_request` (400), `validation_failed` (400), `export_r
 
 ## AI connections v1
 
-`GET /api/v1/ai-connections` returns OpenAI provider metadata only: `id`, `kind`, `provider`, `model`, `isDefault`, and safe test-status timestamps. `PUT /api/v1/ai-connections` accepts only provider metadata (`id?`, `provider`, `model?`, `isDefault?`). OpenRouter, 9Router, and custom endpoint configuration and all BYOK API keys remain in browser-local storage and are not sent to this endpoint or persisted by the server.
+`GET /api/v1/ai-connections` returns legacy OpenAI provider metadata only: `id`, `kind`, `provider`, `model`, `isDefault`, and safe test-status timestamps. The endpoint is read-only and exists as a one-time migration source for the browser-local AI connections list; `PUT /api/v1/ai-connections` is not provided. Multiple BYOK/CLI connections, their active selection, OpenRouter/9Router/custom configuration, and all API keys remain in browser-local storage and are never sent to this endpoint or persisted by the server.
 
 ## CV enrichment jobs v1
 

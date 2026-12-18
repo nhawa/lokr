@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 
 import { aiConnections, aiConnectionSnapshotColumns } from './schema';
 import type { DatabaseClient } from './client';
@@ -71,39 +71,7 @@ export class AIConnectionRepository {
     };
   }
 
-  async saveSnapshot(input: SaveAIConnectionSnapshot): Promise<AIConnectionSnapshot> {
-    return this.database.transaction(async (transaction) => {
-      if (input.isDefault) {
-        await transaction
-          .update(aiConnections)
-          .set({ isDefault: 0, updatedAt: sql`clock_timestamp()` })
-          .where(eq(aiConnections.ownerId, input.ownerId));
-      }
-
-      const [connection] = await transaction
-        .insert(aiConnections)
-        .values({
-          id: input.id,
-          ownerId: input.ownerId,
-          kind: 'api',
-          provider: input.provider,
-          model: input.model,
-          isDefault: input.isDefault ? 1 : 0,
-        })
-        .returning(aiConnectionSnapshotColumns);
-
-      return toSnapshot(connection);
-    });
-  }
 }
-
-export type SaveAIConnectionSnapshot = Readonly<{
-  id: string;
-  ownerId: string;
-  provider: string;
-  model?: string | null;
-  isDefault: boolean;
-}>;
 
 function toSnapshot(connection: ConnectionSnapshotRow): AIConnectionSnapshot {
   return {

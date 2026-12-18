@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ResumeSummary, ResumeVersionDetail } from '../lib/api-contract/resumes';
-import { getStoredOpenAIKey, listAIConnections, type AIConnectionSnapshot } from '../lib/ai-connections/client';
-import { getCustomAIConnection, type CustomAIConnection } from '../lib/ai-connections/custom';
+import { apiConnectionRequest, connectionKey, getActiveAIConnection, providerDisplayName, type APIConnection } from '../lib/ai-connections/store';
+import { useActiveAIConnection } from './use-active-connection';
 import { createMatchTask, deleteMatchTask, listMatchTasks, MatchError, matchJob, updateMatchTask, type MatchResult, type ProviderMatchResult } from '../lib/ai-match/client';
 import type { MatchDiagnostic, MatchTask } from '../lib/ai-match/contract';
 import { getVersion, listResumes, listVersions } from '../lib/resumes/client';
@@ -42,8 +42,11 @@ export function JobMatch({ jobId, description, focus, onFocusChange, application
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
-  const [connections, setConnections] = useState<AIConnectionSnapshot[]>([]);
-  const [custom, setCustom] = useState<CustomAIConnection | null>(null);
+  const ai = useActiveAIConnection();
+  const apiConnection = ai.connection?.kind === 'api' ? ai.connection : null;
+  const cliConnection = ai.connection?.kind === 'cli' ? ai.connection : null;
+  const activeKey = connectionKey(ai.connection);
+  const previousActiveKey = useRef(activeKey);
   const [resumeId, setResumeId] = useState('');
   const [versions, setVersions] = useState<ResumeVersionDetail[]>([]);
   const [versionId, setVersionId] = useState('');
@@ -53,6 +56,12 @@ export function JobMatch({ jobId, description, focus, onFocusChange, application
   const [history, setHistory] = useState<MatchTask[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState('');
+  useEffect(() => {
+    if (previousActiveKey.current !== activeKey) {
+      previousActiveKey.current = activeKey;
+      setConsent(false);
+    }
+  }, [activeKey]);
   const scope = useRef({ jobId, applicationVersionId });
   if (scope.current.jobId !== jobId || scope.current.applicationVersionId !== applicationVersionId) scope.current = { jobId, applicationVersionId };
   useEffect(() => {
@@ -70,17 +79,38 @@ export function JobMatch({ jobId, description, focus, onFocusChange, application
     const timer = window.setTimeout(() => { void loadHistory(() => active); }, 0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [jobId, applicationVersionId]);
-  const connection = connections.find(item => item.isDefault && item.model) ?? connections.find(item => item.model);
+  function latestAPIConnection(expected: APIConnection): APIConnection {
+    const latest = getActiveAIConnection();
+    if (!latest || latest.kind !== 'api' || connectionKey(latest) !== connectionKey(expected)) {
+      ai.reload();
+      throw new Error('AI provider settings changed. Review the destination and consent again.');
+    }
+    return latest;
+  }
+
+  function changeConsent(checked: boolean): void {
+    try {
+      const latest = getActiveAIConnection();
+      if (!latest || latest.kind !== 'api' || connectionKey(latest) !== connectionKey(apiConnection)) {
+        ai.reload();
+        setConsent(false);
+        setError('AI provider settings changed. Review the destination and consent again.');
+        return;
+      }
+    } catch (reason) {
+      setConsent(false);
+      setError(reason instanceof Error ? reason.message : 'Saved AI connections are invalid.');
+      return;
+    }
+    setConsent(checked);
+  }
 
   async function open() {
     const currentScope = scope.current;
     const isActive = () => scope.current === currentScope;
     setBusy(true); setError('');
     try {
-      const [savedResumes, savedConnections] = await Promise.all([listResumes(), listAIConnections()]);
-      let savedCustom: CustomAIConnection | null;
-      try { savedCustom = getCustomAIConnection(); }
-      catch { if (isActive()) { setConsent(false); setError('Custom AI settings are invalid. Fix or clear them in AI settings before matching.'); } return; }
+      const savedResumes = await listResumes();
       let sourceResume: ResumeSummary | undefined;
       let sourceVersions: ResumeVersionDetail[] = [];
       if (applicationVersionId) {
@@ -91,10 +121,10 @@ export function JobMatch({ jobId, description, focus, onFocusChange, application
         }
       }
       if (!isActive()) return;
-      setResumes(savedResumes); setConnections(savedConnections); setCustom(savedCustom); setConsent(false);
+      setResumes(savedResumes); setConsent(false);
       if (sourceResume) { setResumeId(sourceResume.id); setVersions(sourceVersions); setVersionId(applicationVersionId!); }
       setOpened(true);
-    } catch { if (isActive()) setError(applicationVersionId ? 'Could not load the application’s source CV version or AI connections. Try again.' : 'Could not load CVs or AI connections. Try again.'); }
+    } catch { if (isActive()) setError(applicationVersionId ? 'Could not load the application’s source CV version. Try again.' : 'Could not load CVs. Try again.'); }
     finally { if (isActive()) setBusy(false); }
   }
   async function chooseResume(id: string) {
@@ -106,23 +136,18 @@ export function JobMatch({ jobId, description, focus, onFocusChange, application
     finally { setBusy(false); }
   }
   async function run() {
-    if (busy || !consent || !resumeId || !versionId || (!custom && !connection?.model)) return;
+    if (busy || !consent || !resumeId || !versionId || !apiConnection) return;
     setConsent(false); setResult(null); setError(''); setBusy(true);
     const currentScope = scope.current;
     const isActive = () => scope.current === currentScope;
+    const snapshot = apiConnection;
     try {
-      const current = getCustomAIConnection();
-      if (JSON.stringify(current) !== JSON.stringify(custom)) {
-        setCustom(current);
-        throw new Error('AI provider settings changed. Review the destination and consent again.');
-      }
-      const key = custom?.apiKey ?? getStoredOpenAIKey();
-      const model = custom?.model ?? connection!.model!;
-      if (!key) throw new Error('No OpenAI key is stored in this browser. Configure it in AI settings.');
       const version = await getVersion(resumeId, versionId);
       if (version.extractionStatus !== 'ready' || version.reviewStatus !== 'reviewed' || !version.content) throw new Error('This CV version is no longer reviewed. Review it before matching.');
       const text = version.content.source === 'owner_edit' ? version.content.editedText : version.content.parsedText;
       if (!text?.trim()) throw new Error('This CV version has no text to match.');
+      const { key, model, baseURL, responseFormat } = apiConnectionRequest(snapshot);
+      latestAPIConnection(snapshot);
       if (!isActive()) return;
       let task: MatchTask;
       try { task = await createMatchTask({ jobId, resumeId, resumeVersionId: versionId, model, consent: true }); }
@@ -134,12 +159,8 @@ export function JobMatch({ jobId, description, focus, onFocusChange, application
       setHistory(current => [task, ...current]);
       let analysis: ProviderMatchResult;
       try {
-        const latest = getCustomAIConnection();
-        if (JSON.stringify(latest) !== JSON.stringify(custom)) {
-          setCustom(latest);
-          throw new Error('AI provider settings changed. Review the destination and consent again.');
-        }
-        analysis = await matchJob({ key, model, job: description, resume: text, baseURL: custom?.baseURL, responseFormat: custom?.responseFormat });
+        latestAPIConnection(snapshot);
+        analysis = await matchJob({ key, model, job: description, resume: text, baseURL, responseFormat });
       }
       catch (reason) {
         try {
@@ -162,12 +183,20 @@ export function JobMatch({ jobId, description, focus, onFocusChange, application
     {!applicationVersionId && focusError && <p className="form-error" role="alert">{focusError}</p>}
     {!opened ? <div><Button type="button" onClick={() => void open()} disabled={busy}>{busy ? 'Loading…' : 'Prepare match'}</Button></div> : <div className="entry-form gap-4">
       {!resumes.length && <p>No CVs found. Add and review a CV first.</p>}
-      {!custom && !connection && <p>Configure an OpenAI model and key in AI settings first.</p>}
+      {ai.loading && <p role="status">Loading AI settings…</p>}
+      {ai.error && <div role="alert"><p>{ai.error} <a href="#/settings">Settings</a></p><Button type="button" variant="secondary" onClick={ai.reload}>Retry AI settings</Button></div>}
+      {!ai.loading && !ai.error && cliConnection && <p>CLI connection “{cliConnection.name}” is active, but AI tasks through CLI are not supported yet. Activate a BYOK connection in <a href="#/settings">Settings</a>.</p>}
+      {!ai.loading && !ai.error && !apiConnection && !cliConnection && <p>Configure and activate a BYOK connection in AI settings first.</p>}
       <label className="form-field">{applicationVersionId ? 'Source CV' : 'CV'}<select value={resumeId} disabled={busy} onChange={event => void chooseResume(event.target.value)}><option value="">Select CV</option>{resumes.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
       {resumeId && <label className="form-field">Reviewed version<select value={versionId} disabled={busy} onChange={event => { setVersionId(event.target.value); setConsent(false); setResult(null); }}><option value="">Select reviewed version</option>{versions.map(item => <option key={item.id} value={item.id}>Version {item.version} · {item.document.filename}</option>)}</select>{!versions.length && !busy && <small>No reviewed versions available. Review a version first.</small>}</label>}
       <p>Each analysis sends the full saved job description and selected reviewed CV text directly from your browser to {custom ? `the custom provider at ${custom.baseURL} using ${custom.model}` : `OpenAI at https://api.openai.com/v1${connection?.model ? ` using ${connection.model}` : ''}`}. This leaves your machine; retention is governed by the provider&apos;s terms. Your browser-stored API key is exposed to browser scripts and extensions; it is not sent to the Lokr server.</p>
       <label><input type="checkbox" checked={consent} disabled={busy} onChange={event => { let current: CustomAIConnection | null; try { current = getCustomAIConnection(); } catch { setConsent(false); setError('Custom AI settings are invalid. Fix or clear them in AI settings before matching.'); return; } if (JSON.stringify(current) !== JSON.stringify(custom)) { setCustom(current); setConsent(false); setError('AI provider settings changed. Review the destination and consent again.'); return; } setConsent(event.target.checked); }} /> I consent to sending this CV and job description to {custom ? 'this custom provider' : 'OpenAI'} for this analysis.</label>
       <Button type="button" onClick={() => void run()} disabled={busy || !consent || !versionId || (!custom && !connection)}>{busy ? 'Working…' : 'Send and analyze'}</Button>
+      {apiConnection && <div className="grid min-w-0 gap-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
+        <p className="min-w-0 break-words text-sm leading-relaxed text-neutral-700">Each analysis sends the full saved job description and selected reviewed CV text directly from your browser to “{apiConnection.name}” ({providerDisplayName(apiConnection.provider)}) at <span className="break-all">{apiConnection.baseURL}</span> using {apiConnection.model}. This leaves your machine; retention is governed by the provider&apos;s terms. Your browser-stored API key is exposed to browser scripts and extensions; it is not sent to the Lokr server.</p>
+        <label className="flex cursor-pointer items-start gap-2 text-sm leading-relaxed"><input className="mt-1 size-4 shrink-0" type="checkbox" checked={consent} disabled={busy || !apiConnection} onChange={event => changeConsent(event.target.checked)} /> <span>I consent to sending this CV and job description to {apiConnection.name} for this analysis.</span></label>
+      </div>}
+      <div><Button className="w-full sm:w-auto" type="button" onClick={() => void run()} disabled={busy || !consent || !versionId || !apiConnection}>{busy ? 'Working…' : 'Send and analyze'}<ArrowRight size={16} aria-hidden="true" /></Button></div>
     </div>}
     {busy && <p role="status">Working…</p>}
     {error && <p className="form-error" role="alert">{error}</p>}

@@ -15,8 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from './ui/sheet';
 import { Skeleton } from './ui/skeleton';
-import { ByokSettingsCard } from './byok-settings-card';
-import { CodexRunnerCard } from './codex-runner-card';
+import { AIConnectionsCard } from './ai-connections-card';
 import { JobsWorkspace } from './jobs-workspace';
 import { ApplicationsWorkspace } from './applications-workspace';
 import { InterviewWorkspace } from './interview-workspace';
@@ -157,8 +156,7 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
     if (id) return <ApplicationDetail application={openApp} />;
     return <>{heading('Applications', `${data.applications.length} sample applications across seven stages.`)}<div className="list-toolbar board-toolbar"><label className="search-input"><Search size={15} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search role or company" aria-label="Search applications" /></label><Select label="Filter applications by stage" value={stageFilter} onChange={stageSelect}><option value="">All stages</option><StageOptions /></Select><Select label="Order applications" value={order} onChange={value => setOrder(value as 'newest' | 'oldest')}><option value="newest">Newest</option><option value="oldest">Oldest</option></Select></div>{gated('applications', <Panel id="applications-grouped" title="Applications"><GroupedApplicationList key={stageFilter || 'all'} data={data} applications={apps} update={update} initialStage={stageFilter || 'interview'} /></Panel>, 4)}</>;
   }
-  function settingsView() { return <>{heading('Settings', 'AI connections, data sharing, and local tool status.')}<div className="settings-grid"><div className="settings-notice" role="status"><CircleAlert size={18} aria-hidden="true" /><p>API keys stay in this browser&apos;s local storage and are never sent to or retained by the server.</p></div><ByokSettingsCard /><CodexRunnerCard /><Panel id="settings-status" className="settings-status" title="Local workspace status"><dl className="key-values"><div><dt>API provider</dt><dd>OpenAI and custom OpenAI-compatible BYOK available</dd></div><div><dt>CLI provider</dt><dd>Codex requires its separate restricted runner</dd></div><div><dt>AI features</dt><dd>Run only after you explicitly choose a provider and confirm the privacy disclosure.</dd></div></dl></Panel></div></>;
-  }
+  function settingsView() { return <>{heading('Settings', 'AI connections, data sharing, and local tool status.')}<div className="settings-grid"><div className="settings-notice" role="status"><CircleAlert size={18} aria-hidden="true" /><p>API keys stay in this browser&apos;s local storage and are never sent to or retained by the server.</p></div><AIConnectionsCard /><Panel id="settings-status" className="settings-status" title="Local workspace status"><dl className="key-values"><div><dt>API provider</dt><dd>Multiple BYOK API connections available; the active connection is used for AI tasks</dd></div><div><dt>CLI provider</dt><dd>Codex connections use its separate restricted runner and do not run AI tasks yet</dd></div><div><dt>AI features</dt><dd>Run only after you explicitly choose a provider and confirm the privacy disclosure.</dd></div></dl></Panel></div></>; }
   return (
     <WorkspaceContext.Provider value={{ data, update, updateVersion, addVersion, removeResume, heading }}>
       <div className="lokr-app">

@@ -1,4 +1,3 @@
-const openAIKeyStorageKey = 'lokr.ai.openai.api-key';
 const apiRoot = '/api/v1/ai-connections';
 
 export type AIConnectionSnapshot = {
@@ -34,28 +33,14 @@ export async function listAIConnections(): Promise<AIConnectionSnapshot[]> {
   return (await request<{ data: AIConnectionSnapshot[] }>()).data;
 }
 
-export function getStoredOpenAIKey(): string {
-  return typeof window === 'undefined' ? '' : window.localStorage.getItem(openAIKeyStorageKey) ?? '';
-}
-
-export function saveOpenAIConnection(input: { model: string; apiKey: string; privacyConsent: true }): Promise<AIConnectionSnapshot> {
-  window.localStorage.setItem(openAIKeyStorageKey, input.apiKey);
-
-  return request('', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider: 'openai', model: input.model }),
-  });
-}
-
-export async function testAIConnection(model: string): Promise<void> {
-  const apiKey = getStoredOpenAIKey();
+export async function testOpenAIConnection(input: { model: string; apiKey: string }): Promise<void> {
+  const apiKey = input.apiKey.trim();
   if (!apiKey) throw new AIConnectionApiError('No OpenAI API key is saved in this browser.');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
-    const response = await fetch(`https://api.openai.com/v1/models/${encodeURIComponent(model)}`, {
+    const response = await fetch(`https://api.openai.com/v1/models/${encodeURIComponent(input.model)}`, {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: controller.signal,
       credentials: 'omit',

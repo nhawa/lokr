@@ -1,56 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { deleteCustomAIConnection, getCustomAIConnection, saveCustomAIConnection, testCustomAIConnection, validateCustomAIConnection } from './custom';
+import { testCustomAIConnection, validateCustomAIConnection } from './custom';
 
-const values = new Map<string, string>();
-const storage = {
-  getItem: (key: string) => values.get(key) ?? null,
-  setItem: (key: string, value: string) => { values.set(key, value); },
-  removeItem: (key: string) => { values.delete(key); },
-};
 const connection = { baseURL: 'https://provider.example/v1/', model: 'vendor/model:latest', apiKey: 'synthetic-key' };
 
 afterEach(() => {
-  values.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-describe('custom AI connection', () => {
-  it('activates and clears a browser-local connection without network calls', () => {
-    vi.stubGlobal('window', { localStorage: storage, location: { origin: 'https://lokr.example' } });
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    expect(getCustomAIConnection()).toBeNull();
-    saveCustomAIConnection(connection);
-    expect(getCustomAIConnection()).toEqual({ ...connection, baseURL: 'https://provider.example/v1' });
-    deleteCustomAIConnection();
-    expect(getCustomAIConnection()).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+describe('custom AI connection validation and testing', () => {
+  it('canonicalizes a valid connection and 9router JSON mode', () => {
+    vi.stubGlobal('window', { location: { origin: 'https://lokr.example' } });
+    expect(validateCustomAIConnection(connection)).toEqual({ ...connection, baseURL: 'https://provider.example/v1' });
+    expect(validateCustomAIConnection({ ...connection, model: 'cx/gpt-6-luna', responseFormat: 'json_object' }))
+      .toEqual({ ...connection, baseURL: 'https://provider.example/v1', model: 'cx/gpt-6-luna', responseFormat: 'json_object' });
   });
 
-  it('persists 9router JSON mode and rejects an unknown saved format', () => {
-    vi.stubGlobal('window', { localStorage: storage, location: { origin: 'https://lokr.example' } });
-    saveCustomAIConnection({ ...connection, model: 'cx/gpt-6-luna', responseFormat: 'json_object' });
-    expect(getCustomAIConnection()).toEqual({ ...connection, baseURL: 'https://provider.example/v1', model: 'cx/gpt-6-luna', responseFormat: 'json_object' });
-    storage.setItem('lokr.ai.custom.connection', JSON.stringify({ ...connection, responseFormat: 'unexpected' }));
-    expect(() => getCustomAIConnection()).toThrow('invalid');
-  });
-
-  it('fails closed for malformed or unsafe persisted settings', () => {
-    vi.stubGlobal('window', { localStorage: storage, location: { origin: 'https://lokr.example' } });
-    storage.setItem('lokr.ai.custom.connection', '{');
-    expect(() => getCustomAIConnection()).toThrow('invalid');
-    storage.setItem('lokr.ai.custom.connection', JSON.stringify({ ...connection, baseURL: 'http://remote.example/v1' }));
-    expect(() => getCustomAIConnection()).toThrow('invalid');
-    storage.setItem('lokr.ai.custom.connection', '');
-    expect(() => getCustomAIConnection()).toThrow('invalid');
-    deleteCustomAIConnection();
-    expect(getCustomAIConnection()).toBeNull();
+  it('rejects an unknown response format', () => {
+    expect(() => validateCustomAIConnection({ ...connection, responseFormat: 'unexpected' as never })).toThrow('Invalid response format.');
   });
 
   it.each(['http://remote.example/v1', 'http://127.1/v1', 'http://localhost.example/v1', 'https://user:pass@provider.example/v1', 'https://provider.example/v1?', 'https://provider.example/v1#', 'https://lokr.example/api', 'ftp://provider.example/v1'])('rejects unsafe endpoint %s', (baseURL) => {
-    vi.stubGlobal('window', { localStorage: storage, location: { origin: 'https://lokr.example' } });
+    vi.stubGlobal('window', { location: { origin: 'https://lokr.example' } });
     expect(() => validateCustomAIConnection({ ...connection, baseURL })).toThrow();
   });
 
@@ -60,6 +32,10 @@ describe('custom AI connection', () => {
 
   it('rejects model identifiers that cannot be saved with AI results', () => {
     for (const model of ['', 'x'.repeat(201), 'model\nname', 'model name', '-model']) expect(() => validateCustomAIConnection({ ...connection, model })).toThrow();
+  });
+
+  it('rejects empty or control-character API keys', () => {
+    for (const apiKey of ['', '   ', 'sk\nsecret']) expect(() => validateCustomAIConnection({ ...connection, apiKey })).toThrow('Enter a valid API key.');
   });
 
   it('tests a 9router JSON-object completion without sending CV or job data', async () => {
