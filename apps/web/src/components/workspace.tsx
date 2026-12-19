@@ -19,6 +19,7 @@ import { AIConnectionsCard } from './ai-connections-card';
 import { JobsWorkspace } from './jobs-workspace';
 import { ApplicationsWorkspace } from './applications-workspace';
 import { InterviewWorkspace } from './interview-workspace';
+import { InterviewSession } from './interview-session';
 import { TailoredCvStudio } from './tailored-cv-studio';
 import { Dashboard } from './dashboard';
 
@@ -171,7 +172,7 @@ export default function Workspace({ onSignOut, signOutBusy, signOutError }: { on
           {view === 'jobs' && jobDetail()}
           {view === 'applications' && <ApplicationsWorkspace key={id || 'list'} id={id} jobId={params.get('jobId') || undefined} page={subroute} />}
           {view === 'sample-applications' && applicationsView()}
-          {view === 'interviews' && <InterviewWorkspace />}
+          {view === 'interviews' && (id ? <InterviewSession sessionId={id} /> : <InterviewWorkspace applicationId={params.get('applicationId') || undefined} />)}
           {view === 'settings' && settingsView()}
           {view === 'missing' && <NotFound back="#/dashboard" />}
         </main>

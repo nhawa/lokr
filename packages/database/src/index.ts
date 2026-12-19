@@ -10,6 +10,7 @@ export { AiMatchTaskRepository } from './ai-match-task-repository';
 export type { AiMatchTaskSnapshot, AiMatchFailureCode } from './ai-match-task-repository';
 export { InterviewSessionRepository } from './interview-session-repository';
 export type { InterviewSession } from './interview-session-repository';
+export type { AnswerState, AnswerEvaluation, InterviewTips } from './schema';
 export { TailoredDraftRepository } from './tailored-draft-repository';
 export type { TailoredDraft, TailoredDraftSummary } from './tailored-draft-repository';
 export { JobRepository } from './job-repository';

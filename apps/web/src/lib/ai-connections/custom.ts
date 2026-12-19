@@ -1,7 +1,5 @@
 export type CustomAIConnection = { baseURL: string; model: string; apiKey: string; responseFormat?: 'json_object' };
 
-const storageKey = 'lokr.ai.custom.connection';
-
 export function validateCustomAIConnection(input: CustomAIConnection): CustomAIConnection {
   const rawURL = input.baseURL.trim();
   const authority = rawURL.match(/^https?:\/\/([^/\\?#]+)/i)?.[1];
@@ -27,33 +25,6 @@ export function validateCustomAIConnection(input: CustomAIConnection): CustomAIC
   if (input.responseFormat !== undefined && input.responseFormat !== 'json_object') throw new Error('Invalid response format.');
   if (!apiKey || /[\u0000-\u001f\u007f]/.test(apiKey)) throw new Error('Enter a valid API key.');
   return { baseURL: url.href.replace(/\/+$/, ''), model, apiKey, ...(input.responseFormat ? { responseFormat: input.responseFormat } : {}) };
-}
-
-export function getCustomAIConnection(): CustomAIConnection | null {
-  if (typeof window === 'undefined') return null;
-  const stored = window.localStorage.getItem(storageKey);
-  if (stored === null) return null;
-  try {
-    const value: unknown = JSON.parse(stored);
-    if (!value || typeof value !== 'object' || !('baseURL' in value) || typeof value.baseURL !== 'string' ||
-        !('model' in value) || typeof value.model !== 'string' || !('apiKey' in value) || typeof value.apiKey !== 'string' ||
-        ('responseFormat' in value && value.responseFormat !== 'json_object')) {
-      throw new Error('Invalid connection');
-    }
-    return validateCustomAIConnection({ baseURL: value.baseURL, model: value.model, apiKey: value.apiKey, ...('responseFormat' in value ? { responseFormat: value.responseFormat as 'json_object' } : {}) });
-  } catch {
-    throw new Error('The saved custom AI connection is invalid. Correct or clear it in settings before running AI tasks.');
-  }
-}
-
-export function saveCustomAIConnection(input: CustomAIConnection): CustomAIConnection {
-  const connection = validateCustomAIConnection(input);
-  window.localStorage.setItem(storageKey, JSON.stringify(connection));
-  return connection;
-}
-
-export function deleteCustomAIConnection(): void {
-  window.localStorage.removeItem(storageKey);
 }
 
 async function readBoundedJson(response: Response): Promise<unknown> {

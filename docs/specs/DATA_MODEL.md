@@ -15,7 +15,7 @@ All identifiers UUID/ULID. Timestamp fields UTC; display local time in UI. Sensi
 | `cv_enrichment_jobs` | `id`, `owner_id`, `resume_id`, `resume_version_id`, `resume_revision`, `resume_text_hash`, consent provider/disclosure snapshot, `status`, lease fields, terminal timestamps, safe failure category | user-triggered enrichment source snapshots |
 | `match_analyses` | `id`, `task_id`, `resume_version_id`, `job_id`, `rubric_json`, `score`, `schema_version` | explainable evidence |
 | `tailored_drafts` | `id`, `owner_id`, job and CV version references, source revision and baseline text, generated/edited blocks and evidence, draft revision, review timestamp | separate, reviewable drafts; source CV stays unchanged |
-| `interview_sessions` | `id`, `owner_id`, `application_id`, `model`, `result`, `answers`, `created_at` | owner-scoped saved questions, evidence excerpts and text practice |
+| `interview_sessions` | `id`, `owner_id`, `application_id`, `model`, `result`, `answers`, `status`, `question_count`, `language`, `cv_source`, `answer_state`, `evaluations`, `completed_at`, `created_at`, `updated_at` | owner-scoped questions, evidence, answers, latest evaluations and completion state; see ADR-005 |
 
 ## CV API mapping
 
@@ -31,7 +31,7 @@ A version keeps extraction state separate from owner review state. Parsed text r
 - AI tasks store source IDs and version rather than copies of secrets; safe structured output, retention and deletion policy.
 - `ai_connections` stores legacy OpenAI provider metadata only for migration to the browser-local AI connections list. Multiple BYOK/CLI connections, the active selection, and all API keys remain only in browser-local storage and are never sent to the server.
 - CV enrichment jobs bind a reviewed owned version's revision and SHA-256 text hash at creation, record explicit provider/disclosure consent, and never contain CV text or credentials. They transition `pending -> running -> completed|failed`, or `pending -> cancelled`; a worker must present an unexpired lease plus the original revision/hash snapshot to finish safely.
-- Interview sessions store schema-bounded questions and evidence excerpts plus owner-authored answers; source CV/job text and provider credentials are not copied into the session. Every quoted excerpt is checked against the owned, reviewed source version before insert.
+- Interview sessions store schema-bounded questions, evidence, owner-authored answers and the latest provider-authored evaluations; source CV/job text and provider credentials are not copied into the session. Every quoted excerpt is checked against the exact owned, reviewed source snapshot sent to the provider before insert. See ADR-005.
 - Define cascade/restrict delete behavior carefully to avoid accidental CV loss.
 
 ## Migrations

@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/status', route => route.fulfill({ json: { initialized: true, authenticated: true } }));
 });
 
-test('shows the saved source CV verdict and keeps the role summary without a match', async ({ page }, testInfo) => {
+test('shows the saved source CV verdict and links to interview prep without a match', async ({ page }, testInfo) => {
   const timestamp = '2026-01-02T00:00:00.000Z';
   const application = {
     id: 'application-fit', jobId: 'job-synthetic', resumeVersionId: 'version-synthetic', status: 'saved', nextAction: null,
@@ -26,6 +26,7 @@ test('shows the saved source CV verdict and keeps the role summary without a mat
   await page.route('**/api/v1/tailored-cvs**', route => route.fulfill({ json: { data: [] } }));
   await page.route('https://example.com/jobs/backend', route => route.fulfill({ body: 'Synthetic job posting', contentType: 'text/plain' }));
   await page.goto('/#/applications/application-fit');
+  await expect(page.getByRole('region', { name: 'Application details' }).getByRole('link', { name: 'Interview prep' })).toHaveAttribute('href', '#/applications/application-fit/interview-prep');
   const jobLink = page.getByRole('link', { name: 'Open job posting' });
   await expect(jobLink).toHaveAttribute('href', 'https://example.com/jobs/backend');
   await expect(jobLink).toHaveAttribute('target', '_blank');

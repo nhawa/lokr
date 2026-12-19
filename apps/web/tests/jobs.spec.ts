@@ -222,6 +222,17 @@ test('saves a consented browser-direct match and reloads its result', async ({ p
   await page.getByRole('button', { name: 'Prepare match' }).click();
   await page.getByRole('combobox', { name: 'CV' }).selectOption('resume_12345678');
   await page.getByRole('combobox', { name: 'Reviewed version' }).selectOption('version_12345678');
+  const match = page.getByRole('region', { name: 'CV match' });
+  await expect(match.getByText('Data sharing')).toBeVisible();
+  await match.screenshot({ path: 'test-results/cv-match-form-desktop-synthetic.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await match.screenshot({ path: 'test-results/cv-match-form-mobile-synthetic.png' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByLabel(/I consent/).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByLabel(/I consent/)).toBeChecked();
+  await page.keyboard.press('Space');
   await page.getByLabel(/I consent/).check();
   await page.getByRole('button', { name: 'Send and analyze' }).click();
   await expect(page.getByRole('region', { name: 'Match result' })).toContainText('100%');

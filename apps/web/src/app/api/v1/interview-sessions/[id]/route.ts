@@ -17,6 +17,7 @@ export async function PATCH(request: Request, { params }: Context): Promise<Resp
     const parsed = updateInterviewSessionSchema.safeParse(await request.json());
     if (!parsed.success) return problemResponse(validationProblem(requestIdentifier, parsed.error.issues.slice(0, 100).map(issue => ({ path: issue.path.join('.') || 'body', code: issue.code, message: issue.message }))));
     const session = await getInterviewSessionRepository().updateAnswers(owner.ownerId, id, parsed.data.answers);
+    if (session === 'session_not_active') return problemResponse(problem('conflict', requestIdentifier, { detail: 'This session is no longer active.' }));
     if (session === 'invalid_answers') return problemResponse(validationProblem(requestIdentifier, [{ path: 'answers', code: 'invalid_length', message: 'Provide one answer per question.' }]));
     return session ? Response.json(session) : problemResponse(problem('not_found', requestIdentifier));
   } catch (error) { return problemResponse(problem(error instanceof SyntaxError ? 'malformed_request' : 'internal_error', requestIdentifier)); }

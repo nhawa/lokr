@@ -148,14 +148,40 @@ export const interviewSessions = pgTable('interview_sessions', {
   model: text('model').notNull(),
   result: jsonb('result').$type<InterviewResult>().notNull(),
   answers: jsonb('answers').$type<string[]>().notNull(),
+  status: text('status').$type<'legacy' | 'in_progress' | 'completed'>().notNull().default('legacy'),
+  questionCount: integer('question_count'),
+  language: text('language').$type<'job' | 'id' | 'en'>(),
+  cvSource: text('cv_source').$type<'tailored' | 'source'>(),
+  answerState: jsonb('answer_state').$type<AnswerState[]>(),
+  evaluations: jsonb('evaluations').$type<(AnswerEvaluation | null)[]>(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('interview_sessions_owner_created_idx').on(table.ownerId, desc(table.createdAt), desc(table.id)),
+  index('interview_sessions_application_idx').on(table.ownerId, table.applicationId, desc(table.createdAt), desc(table.id)),
   check('interview_sessions_result_check', sql`jsonb_typeof(${table.result}) = 'object' AND octet_length(${table.result}::text) <= 131072`),
   check('interview_sessions_answers_check', sql`jsonb_typeof(${table.answers}) = 'array' AND octet_length(${table.answers}::text) <= 1048576`),
+  check('interview_sessions_status_check', sql`${table.status} IN ('legacy', 'in_progress', 'completed')`),
+  check('interview_sessions_question_count_check', sql`${table.questionCount} IS NULL OR ${table.questionCount} BETWEEN 4 AND 12`),
+  check('interview_sessions_language_check', sql`${table.language} IS NULL OR ${table.language} IN ('job', 'id', 'en')`),
+  check('interview_sessions_cv_source_check', sql`${table.cvSource} IS NULL OR ${table.cvSource} IN ('tailored', 'source')`),
+  check('interview_sessions_answer_state_check', sql`${table.answerState} IS NULL OR jsonb_typeof(${table.answerState}) = 'array'`),
+  check('interview_sessions_evaluations_check', sql`${table.evaluations} IS NULL OR jsonb_typeof(${table.evaluations}) = 'array'`),
+  check('interview_sessions_shape_check', sql`(${table.status} = 'legacy' AND ${table.answerState} IS NULL AND ${table.evaluations} IS NULL AND ${table.completedAt} IS NULL) OR (${table.status} IN ('in_progress', 'completed') AND ${table.questionCount} IS NOT NULL AND ${table.language} IS NOT NULL AND ${table.cvSource} IS NOT NULL AND ${table.answerState} IS NOT NULL AND ${table.evaluations} IS NOT NULL)`),
 ]);
 
-export type InterviewResult = { questions: { question: string; rationale: string; talkingPoints: string[]; answerStructure: string; jobEvidence: string; cvEvidence: string }[] };
+export type InterviewTips = {
+  lookingFor: string; pointsToCover: string[]; framework: string;
+  industry: { metrics: string[]; tools: string[]; terminology: string[] };
+  mistakes: string[]; proTip: string;
+};
+export type AnswerEvaluation = {
+  score: number; strengths: string[]; improvements: string[]; missingPoints: string[];
+  relevance: string; relevanceScore: number; suggestedAnswer: string;
+};
+export type AnswerState = 'draft' | 'submitted' | 'evaluated';
+export type InterviewResult = { questions: { question: string; rationale: string; talkingPoints: string[]; answerType?: 'experience' | 'technical' | 'gap'; answerStructure: string; jobEvidence: string; cvEvidence: string; tips?: InterviewTips }[] };
 
 export type TailoredBlock = {
   text: string;
