@@ -36,23 +36,34 @@ function extractLinkedInSdui(doc: DocLike, url: string): Partial<ExtractedJob> |
   // company anchor points at /company/... and is skipped). In the
   // JobDetails variant the title is a <p> and the anchor is empty, so
   // fall back to the first <p> that is not the company name.
+  // Canonical job URL: the /jobs/view anchor in the header carries the
+  // tracking/ref query the tab URL lacks. Fall back to the tab URL.
+  const titleAnchor = descendants.find((el) => el.tagName.toUpperCase() === 'A' && (el.getAttribute('href') ?? '').includes('/jobs/view/'));
+  const canonicalUrl = titleAnchor?.getAttribute('href')?.startsWith('http') ? titleAnchor.getAttribute('href') : null;
   const titleEl = descendants.find((el) => el.tagName.toUpperCase() === 'A' && (el.getAttribute('href') ?? '').includes('/jobs/view/') && cleanText(el.textContent))
     ?? descendants.find((el) => el.tagName.toUpperCase() === 'P' && cleanText(el.textContent) && cleanText(el.textContent) !== company);
   const title = cleanText(titleEl?.textContent);
   if (!title) return null;
 
-  // Header chips are leaf nodes (location, posted, On-site, Full-time).
-  // Read them as individual elements rather than pane.textContent, whose
-  // runs can concatenate without separators.
-  const leafTexts = descendants
-    .filter((el) => el.children.length === 0 && cleanText(el.textContent))
+  // Location is the first <span> inside the header <p> that also contains
+  // the "·" separators (posted, applicants). Leaf <li> items in the
+  // expandable box can look like "City, State, Country" too, so never
+  // scan the whole pane for a comma pattern.
+  const headerLine = descendants.find((el) => el.tagName.toUpperCase() === 'P' && (el.textContent ?? '').includes('·'));
+  const location = headerLine
+    ? cleanText(allDescendants(headerLine).find((el) => el.tagName.toUpperCase() === 'SPAN' && cleanText(el.textContent))?.textContent)
+    : null;
+  // Workplace/employment chips are short leaf nodes near the header, not
+  // inside the header <p>; scan only short leaf texts so long <li>
+  // items in the expandable box cannot match.
+  const shortLeaves = descendants
+    .filter((el) => el.children.length === 0 && (cleanText(el.textContent)?.length ?? 0) <= 20)
     .map((el) => cleanText(el.textContent) as string);
-  const location = leafTexts.find((text) => /^[^,]+,\s*[^,]+,\s*[A-Za-z][\w .'\-]+$/.test(text)) ?? null;
-  const headerText = leafTexts.join(' ');
+  const headerText = shortLeaves.join(' ');
   const workplace = /\bremote\b/i.test(headerText) ? 'remote'
     : /\bhybrid\b/i.test(headerText) ? 'hybrid'
     : /\bon[- ]site\b/i.test(headerText) ? 'on_site' : null;
-  const employmentRaw = leafTexts.find((text) => /^(full[- ]time|part[- ]time|contract|internship)$/i.test(text)) ?? null;
+  const employmentRaw = shortLeaves.find((text) => /^(full[- ]time|part[- ]time|contract|internship)$/i.test(text)) ?? null;
 
   // Expandable box: <strong> headings with a following sibling <ul>.
   // Walk the box's children in document order and attach each <ul> to the
@@ -87,7 +98,7 @@ function extractLinkedInSdui(doc: DocLike, url: string): Partial<ExtractedJob> |
     description,
     responsibilities,
     qualifications,
-    source_url: normalizeSourceUrl(url),
+    source_url: normalizeSourceUrl(canonicalUrl ?? url),
     source_platform: 'linkedin',
   };
 }

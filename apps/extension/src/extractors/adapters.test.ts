@@ -30,15 +30,20 @@ describe('platform adapters', () => {
     const doc = htmlDoc([
       el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails' }, '', [
         el('a', { href: 'https://www.linkedin.com/company/cermati/life/', 'aria-label': 'Company, Cermati Fintech Group.' }, 'Cermati Fintech Group'),
-        el('a', { href: 'https://www.linkedin.com/jobs/view/4459666637/?trackingId=x' }, 'Senior Software Engineer'),
-        el('span', {}, 'Jakarta, Jakarta, Indonesia'),
-        el('span', {}, 'Reposted 1 month ago'),
-        el('span', {}, 'Over 100 applicants'),
+        el('a', { href: 'https://www.linkedin.com/jobs/view/4459666637/?trackingId=xzGLpinsQJr7adaHPCoo0g%3D%3D&refId=2NXaE5szXPtcoA%2BLN4SwjA%3D%3D' }, 'Senior Software Engineer'),
+        el('p', {}, '', [
+          el('span', {}, 'Jakarta, Jakarta, Indonesia'),
+          el('span', {}, '·'),
+          el('span', {}, 'Reposted 1 month ago'),
+          el('span', {}, '·'),
+          el('span', {}, 'Over 100 applicants'),
+        ]),
         el('span', {}, 'On-site'),
         el('span', {}, 'Full-time'),
         el('div', { 'data-testid': 'expandable-text-box' }, '', [
           el('strong', {}, 'Job Description'),
           el('ul', {}, '', [
+            el('li', {}, 'Deep understanding of designing and building scalable, reliable systems in Indonesia, Jakarta.'),
             el('li', {}, 'Build reliable products.'),
             el('li', {}, 'Work with Kubernetes.'),
           ]),
@@ -55,12 +60,13 @@ describe('platform adapters', () => {
       location: 'Jakarta, Jakarta, Indonesia',
       workplace_type: 'on_site',
       employment_type: 'full_time',
-      description: 'Build reliable products.\nWork with Kubernetes.',
-      responsibilities: ['Build reliable products.', 'Work with Kubernetes.'],
+      description: 'Deep understanding of designing and building scalable, reliable systems in Indonesia, Jakarta.\nBuild reliable products.\nWork with Kubernetes.',
+      responsibilities: ['Deep understanding of designing and building scalable, reliable systems in Indonesia, Jakarta.', 'Build reliable products.', 'Work with Kubernetes.'],
       qualifications: ['4+ years experience.'],
       source_platform: 'linkedin',
     });
-    expect(result?.job.source_url).toContain('/jobs/search-results/');
+    expect(result?.job.source_url).toContain('/jobs/view/4459666637/');
+    expect(result?.job.source_url).toContain('trackingId=xzGLpinsQJr7adaHPCoo0g%3D%3D');
   });
 
   it('falls back to legacy LinkedIn selectors on /jobs/view', () => {
@@ -81,8 +87,13 @@ describe('platform adapters', () => {
         el('p', {}, 'Cermati Fintech Group'),
         el('p', {}, 'Senior Software Engineer'),
         el('a', { href: 'https://www.linkedin.com/jobs/view/4459666637/?alternativeChannel=search' }, ''),
-        el('span', {}, 'Jakarta, Jakarta, Indonesia'),
-        el('span', {}, 'Reposted 1 month ago'),
+        el('p', {}, '', [
+          el('span', {}, 'Jakarta, Jakarta, Indonesia'),
+          el('span', {}, '·'),
+          el('span', {}, 'Reposted 1 month ago'),
+          el('span', {}, '·'),
+          el('span', {}, 'Over 100 applicants'),
+        ]),
         el('span', {}, 'On-site'),
         el('span', {}, 'Full-time'),
         el('div', { 'data-testid': 'expandable-text-box' }, '', [
