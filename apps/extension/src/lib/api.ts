@@ -61,7 +61,9 @@ export async function exchangeCode(input: { code: string; codeVerifier: string; 
   });
   if (!response.ok) throw new ApiError(response.status, null);
   const tokens = await response.json() as { access_token: string; refresh_token: string; expires_in: number };
-  const me = await apiFetch<{ owner: { id: string } }>('/api/v1/extension/me');
+  const meResponse = await fetch(`${instanceUrl}/api/v1/extension/me`, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+  if (!meResponse.ok) throw new ApiError(meResponse.status, null);
+  const me = await meResponse.json() as { owner: { id: string } };
   await setConnection({ accessToken: tokens.access_token, refreshToken: tokens.refresh_token, expiresAt: Date.now() + tokens.expires_in * 1000, ownerId: me.owner.id });
 }
 

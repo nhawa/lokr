@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
 import type { ExtractedJob } from '../extractors/types';
-import { ApiError, apiFetch, exchangeCode, revokeConnection } from '../lib/api';
+import { ApiError, apiFetch, revokeConnection } from '../lib/api';
 import { clearConnection, getConnection, getInstanceUrl, setInstanceUrl, type Connection } from '../lib/storage';
 import { captureActiveTab } from './capture';
 
-type View = 'connect' | 'ready' | 'extracting' | 'form' | 'saving' | 'saved' | 'duplicate' | 'error';
+type View = 'connect' | 'connecting' | 'ready' | 'extracting' | 'form' | 'saving' | 'saved' | 'duplicate' | 'error';
 
 const employmentTypes = ['full_time', 'part_time', 'contract', 'internship', 'temporary', 'other'] as const;
 const workplaceTypes = ['remote', 'hybrid', 'on_site', 'unspecified'] as const;
@@ -21,12 +21,6 @@ function joinList(values: string[] | null | undefined): string { return (values 
 
 function splitList(value: string): string[] {
   return value.split('\n').map((item) => item.trim()).filter(Boolean);
-}
-
-function base64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export default function Popup() {
@@ -58,39 +52,20 @@ export default function Popup() {
       return;
     }
     const origin = `${url.origin}`;
-    const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
-    const stateBytes = crypto.getRandomValues(new Uint8Array(32));
-    const verifier = base64Url(verifierBytes);
-    const state = base64Url(stateBytes);
-    const challenge = base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-    // launchWebAuthFlow intercepts the chrome-extension:// redirect internally
-    // and resolves with the URL; a real tab never navigates to an extension
-    // host (Chrome blocks chrome-extension:// navigation from the web).
-    const redirectUri = chrome.identity.getRedirectURL();
     await setInstanceUrl(origin);
     setInstanceUrlState(origin);
-    let returnedUrl: string | undefined;
-    try {
-      returnedUrl = await chrome.identity.launchWebAuthFlow({
-        url: `${origin}/extension/connect?challenge=${encodeURIComponent(challenge)}&state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent(redirectUri)}`,
-        interactive: true,
-      });
-    } catch {
-      setError('Connection was cancelled or could not be opened. Try connecting again.');
-      return;
+    // The service worker owns launchWebAuthFlow: popups close on focus loss,
+    // which would kill a popup-initiated flow mid-redirect.
+    chrome.runtime.sendMessage({ type: 'connect', instanceUrl: origin }).catch(() => undefined);
+    setView('connecting');
+    const started = Date.now();
+    while (Date.now() - started < 120_000) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const stored = await getConnection();
+      if (stored) { setConnectionState(stored); setView('ready'); return; }
     }
-    if (!returnedUrl) { setError('Connection was cancelled. Try connecting again.'); return; }
-    try {
-      const returned = new URL(returnedUrl);
-      const code = returned.searchParams.get('code');
-      const returnedState = returned.searchParams.get('state');
-      if (!code || returnedState !== state) { setError('The authorization response could not be verified. Try connecting again.'); return; }
-      await exchangeCode({ code, codeVerifier: verifier, state, redirectUri });
-      setConnectionState(await getConnection());
-      setView('ready');
-    } catch {
-      setError('Could not connect. Check the instance URL and try again.');
-    }
+    setError('Connection timed out. Authorize the extension, then open it again.');
+    setView('connect');
   }
 
   async function capture() {
@@ -173,6 +148,10 @@ export default function Popup() {
       </form>
       {error && <p role="alert">{error}</p>}
     </main>;
+  }
+
+  if (view === 'connecting') {
+    return <main className="popup" aria-live="polite"><p role="status">Waiting for authorization… complete it in the opened tab.</p></main>;
   }
 
   if (view === 'extracting' || view === 'saving') {
