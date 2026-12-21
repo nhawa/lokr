@@ -1,6 +1,0 @@
-body { margin: 0; font-family: system-ui, sans-serif; background: #fff; color: #111; }
-.popup { width: 360px; max-height: 600px; overflow: auto; padding: 16px; box-sizing: border-box; display: grid; gap: 12px; }
-.popup form { display: grid; gap: 10px; }
-.popup label { display: grid; gap: 4px; font-size: 14px; }
-.popup input, .popup select, .popup textarea, .popup button, .popup a { font: inherit; padding: 8px; }
-.popup button, .popup a { cursor: pointer; }

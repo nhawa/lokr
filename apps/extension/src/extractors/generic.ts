@@ -50,12 +50,18 @@ function parseDate(raw: string | null): string | null {
 
 export function extractGeneric(doc: DocLike, url: string): ExtractedJob | null {
   try {
-    const title = firstText(doc, 'h1');
-    const candidates = [...doc.querySelectorAll('main, article')];
-  const block = candidates
+    const title = firstText(doc, 'h1') ?? firstText(doc, 'h2');
+    let candidates = [...doc.querySelectorAll('main, article')]
       .map((el) => ({ el, text: visibleText(el) }))
-      .filter(({ text }) => text.length > 0)
-      .sort((a, b) => b.text.length - a.text.length)[0];
+      .filter(({ text }) => text.length > 0);
+    // SPA pages often have no <main>/<article>; last resort is the visible
+    // page body (nav/header/footer/aside are already excluded above).
+    if (!candidates.length) {
+      const body = doc.querySelector('body');
+      const text = body ? visibleText(body) : '';
+      if (text) candidates = [{ el: body as DocElement, text }];
+    }
+    const block = candidates.sort((a, b) => b.text.length - a.text.length)[0];
     if (!title && !block) return null;
     const description = block?.text ?? null;
     const lower = description?.toLowerCase() ?? '';

@@ -31,3 +31,8 @@ chrome.runtime.onMessage.addListener((message: ConnectMessage) => {
     });
   }
 });
+
+chrome.action.onClicked.addListener(async (tab) => {
+  if (tab.id === undefined) return;
+  await chrome.sidePanel.open({ tabId: tab.id });
+});

@@ -23,4 +23,86 @@ describe('platform adapters', () => {
     expect(extractWithAdapter(htmlDoc([el('h1', {}, 'Other')]), 'https://example.org/jobs/1')).toBeNull();
     expect(extractWithAdapter(htmlDoc([el('h1', {}, 'Not a job')]), 'https://www.linkedin.com/jobs/search/')).toBeNull();
   });
+
+  it('extracts the LinkedIn SDUI detail pane on search-results', () => {
+    // Mirrors the live SDUI markup: SemanticJobDetails pane, title link,
+    // company aria-label, header line, expandable-text-box sections.
+    const doc = htmlDoc([
+      el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails' }, '', [
+        el('a', { href: 'https://www.linkedin.com/company/cermati/life/', 'aria-label': 'Company, Cermati Fintech Group.' }, 'Cermati Fintech Group'),
+        el('a', { href: 'https://www.linkedin.com/jobs/view/4459666637/?trackingId=x' }, 'Senior Software Engineer'),
+        el('span', {}, 'Jakarta, Jakarta, Indonesia'),
+        el('span', {}, 'Reposted 1 month ago'),
+        el('span', {}, 'Over 100 applicants'),
+        el('span', {}, 'On-site'),
+        el('span', {}, 'Full-time'),
+        el('div', { 'data-testid': 'expandable-text-box' }, '', [
+          el('strong', {}, 'Job Description'),
+          el('ul', {}, '', [
+            el('li', {}, 'Build reliable products.'),
+            el('li', {}, 'Work with Kubernetes.'),
+          ]),
+          el('strong', {}, 'Qualifications'),
+          el('ul', {}, '', [el('li', {}, '4+ years experience.')]),
+        ]),
+      ]),
+    ]);
+    const result = extractWithAdapter(doc, 'https://www.linkedin.com/jobs/search-results/?currentJobId=4459666637');
+    expect(result?.platform).toBe('linkedin');
+    expect(result?.job).toMatchObject({
+      title: 'Senior Software Engineer',
+      company: 'Cermati Fintech Group',
+      location: 'Jakarta, Jakarta, Indonesia',
+      workplace_type: 'on_site',
+      employment_type: 'full_time',
+      description: 'Build reliable products.\nWork with Kubernetes.',
+      responsibilities: ['Build reliable products.', 'Work with Kubernetes.'],
+      qualifications: ['4+ years experience.'],
+      source_platform: 'linkedin',
+    });
+    expect(result?.job.source_url).toContain('/jobs/search-results/');
+  });
+
+  it('falls back to legacy LinkedIn selectors on /jobs/view', () => {
+    const doc = htmlDoc([
+      el('h1', {}, 'Engineer'),
+      el('div', { class: 'job-details-jc-company-info-container' }, 'Acme'),
+      el('div', { class: 'job-details-jc-location' }, 'London'),
+    ]);
+    expect(extractWithAdapter(doc, 'https://www.linkedin.com/jobs/view/1')?.job.title).toBe('Engineer');
+  });
+
+  it('extracts the LinkedIn JobDetails pane on /jobs/view', () => {
+    // /jobs/view variant: title is a <p>, the /jobs/view anchor is empty,
+    // company still carries the aria-label.
+    const doc = htmlDoc([
+      el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.JobDetails' }, '', [
+        el('a', { href: 'https://www.linkedin.com/company/cermati/life/', 'aria-label': 'Company, Cermati Fintech Group.' }, 'Cermati Fintech Group'),
+        el('p', {}, 'Senior Software Engineer'),
+        el('a', { href: 'https://www.linkedin.com/jobs/view/4459666637/?alternativeChannel=search' }, ''),
+        el('span', {}, 'Jakarta, Jakarta, Indonesia'),
+        el('span', {}, 'Reposted 1 month ago'),
+        el('span', {}, 'On-site'),
+        el('span', {}, 'Full-time'),
+        el('div', { 'data-testid': 'expandable-text-box' }, '', [
+          el('strong', {}, 'Job Description'),
+          el('ul', {}, '', [el('li', {}, 'Build reliable products.')]),
+          el('strong', {}, 'Qualifications'),
+          el('ul', {}, '', [el('li', {}, '4+ years experience.')]),
+        ]),
+      ]),
+    ]);
+    const result = extractWithAdapter(doc, 'https://www.linkedin.com/jobs/view/4459666637/?alternativeChannel=search');
+    expect(result?.platform).toBe('linkedin');
+    expect(result?.job).toMatchObject({
+      title: 'Senior Software Engineer',
+      company: 'Cermati Fintech Group',
+      location: 'Jakarta, Jakarta, Indonesia',
+      workplace_type: 'on_site',
+      employment_type: 'full_time',
+      description: 'Build reliable products.',
+      responsibilities: ['Build reliable products.'],
+      qualifications: ['4+ years experience.'],
+    });
+  });
 });

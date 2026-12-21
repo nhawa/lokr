@@ -32,4 +32,17 @@ describe('extractGeneric', () => {
   it('returns null without a title or usable content block', () => {
     expect(extractGeneric(htmlDoc([el('nav', {}, 'not a job')]), url)).toBeNull();
   });
+
+  it('falls back to visible body text when there is no main or article', () => {
+    const doc = htmlDoc([
+      el('body', {}, '', [
+        el('h2', {}, 'Product Designer'),
+        el('div', {}, '', [
+          el('nav', {}, 'navigation chrome'),
+          el('p', {}, 'A remote, full-time design role.'),
+        ]),
+      ]),
+    ]);
+    expect(extractGeneric(doc, url)).toMatchObject({ title: 'Product Designer', description: expect.stringContaining('full-time design role'), workplace_type: 'remote', employment_type: 'full_time' });
+  });
 });

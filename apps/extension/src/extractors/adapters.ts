@@ -1,10 +1,96 @@
-import type { DocLike, ExtractedJob, SourcePlatform } from './types.js';
-import { normalizeEmploymentType, normalizeSourceUrl, sourcePlatformForUrl } from './url.js';
+import type { DocElement, DocLike, ExtractedJob, SourcePlatform } from './types.js';
+import { normalizeEmploymentType, normalizeSourceUrl, normalizeWorkplaceType } from './url.js';
 
-interface Adapter {
-  platform: SourcePlatform;
-  matches(host: string, path: string): boolean;
-  extract(doc: DocLike, url: string): Partial<ExtractedJob> | null;
+// LinkedIn's SDUI detail pane (search-results and /jobs/view/ render the same
+// component). The pane is marked by data-sdui-screen; its header carries the
+// title link, company link, location line, posted/employment/workplace
+// chips, and the description lives in [data-testid="expandable-text-box"]
+// as <strong> sections followed by <ul> item lists.
+
+function cleanText(value: string | null | undefined): string | null {
+  const cleaned = (value ?? '').replace(/\s+/g, ' ').trim();
+  return cleaned || null;
+}
+
+
+function allDescendants(el: DocElement): DocElement[] {
+  const out: DocElement[] = [];
+  for (const child of Array.from(el.children)) {
+    out.push(child, ...allDescendants(child));
+  }
+  return out;
+}
+
+function extractLinkedInSdui(doc: DocLike, url: string): Partial<ExtractedJob> | null {
+  // The detail pane renders as either SemanticJobDetails (search-results)
+  // or JobDetails (/jobs/view). Both share the same header and
+  // expandable-text-box body.
+  const pane = doc.querySelector('[data-sdui-screen="com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"]')
+    ?? doc.querySelector('[data-sdui-screen="com.linkedin.sdui.flagshipnav.jobs.JobDetails"]');
+  if (!pane) return null;
+
+  const descendants = allDescendants(pane);
+  // Title: the first non-empty anchor pointing at /jobs/view/<id> (the
+  // company anchor points at /company/... and is skipped). In the
+  // JobDetails variant the title is a <p> and the anchor is empty, so
+  // fall back to the first <p> in the pane.
+  const titleEl = descendants.find((el) => el.tagName.toUpperCase() === 'A' && (el.getAttribute('href') ?? '').includes('/jobs/view/') && cleanText(el.textContent))
+    ?? descendants.find((el) => el.tagName.toUpperCase() === 'P' && cleanText(el.textContent));
+  const title = cleanText(titleEl?.textContent);
+  if (!title) return null;
+
+  const companyEl = descendants.find((el) => el.tagName.toUpperCase() === 'A' && (el.getAttribute('aria-label') ?? '').startsWith('Company,'));
+  const company = cleanText(companyEl?.getAttribute('aria-label')?.replace(/^Company,\s*/, '').replace(/\.$/, ''));
+
+  // Header chips are leaf nodes (location, posted, On-site, Full-time).
+  // Read them as individual elements rather than pane.textContent, whose
+  // runs can concatenate without separators.
+  const leafTexts = descendants
+    .filter((el) => el.children.length === 0 && cleanText(el.textContent))
+    .map((el) => cleanText(el.textContent) as string);
+  const location = leafTexts.find((text) => /^[^,]+,\s*[^,]+,\s*[A-Za-z][\w .'\-]+$/.test(text)) ?? null;
+  const headerText = leafTexts.join(' ');
+  const workplace = /\bremote\b/i.test(headerText) ? 'remote'
+    : /\bhybrid\b/i.test(headerText) ? 'hybrid'
+    : /\bon[- ]site\b/i.test(headerText) ? 'on_site' : null;
+  const employmentRaw = leafTexts.find((text) => /^(full[- ]time|part[- ]time|contract|internship)$/i.test(text)) ?? null;
+
+  // Expandable box: <strong> headings with a following sibling <ul>.
+  // Walk the box's children in document order and attach each <ul> to the
+  // most recent <strong>.
+  const box = doc.querySelector('[data-testid="expandable-text-box"]');
+  let description: string | null = null;
+  let responsibilities: string[] | null = null;
+  let qualifications: string[] | null = null;
+  if (box) {
+    let current: string | null = null;
+    for (const el of allDescendants(box)) {
+      if (el.tagName.toUpperCase() === 'STRONG') {
+        current = cleanText(el.textContent)?.toLowerCase() ?? null;
+      } else if (el.tagName.toUpperCase() === 'UL' && current) {
+        const items = allDescendants(el).filter((item) => item.tagName.toUpperCase() === 'LI').map((item) => cleanText(item.textContent)).filter((value): value is string => !!value);
+        if (/description/.test(current)) {
+          if (!description) description = items.join('\n');
+          if (!responsibilities) responsibilities = items;
+        } else if (/qualification/.test(current)) {
+          if (!qualifications) qualifications = items;
+        }
+      }
+    }
+  }
+
+  return {
+    title,
+    company,
+    location,
+    employment_type: normalizeEmploymentType(employmentRaw),
+    workplace_type: workplace ? normalizeWorkplaceType(workplace) : null,
+    description,
+    responsibilities,
+    qualifications,
+    source_url: normalizeSourceUrl(url),
+    source_platform: 'linkedin',
+  };
 }
 
 function text(doc: DocLike, selectors: string): string | null {
@@ -33,14 +119,26 @@ function makeAdapter(platform: SourcePlatform, selectors: { title: string; compa
   };
 }
 
+function extractLinkedInLegacy(doc: DocLike, url: string): Partial<ExtractedJob> | null {
+  return makeAdapter('linkedin', {
+    title: 'h1', company: '.job-details-jc-company-info-container, .job-details-jc-company-name',
+    location: '.job-details-jc-location', employment: '.job-details-jc-employment-type',
+  })(doc, url);
+}
+interface Adapter {
+  platform: SourcePlatform;
+  matches(host: string, path: string): boolean;
+  extract(doc: DocLike, url: string): Partial<ExtractedJob> | null;
+}
+
+
 const ADAPTERS: Adapter[] = [
   {
     platform: 'linkedin',
-    matches: (host, path) => host === 'www.linkedin.com' && path.startsWith('/jobs/view/'),
-    extract: makeAdapter('linkedin', {
-      title: 'h1', company: '.job-details-jc-company-info-container, .job-details-jc-company-name',
-      location: '.job-details-jc-location', employment: '.job-details-jc-employment-type',
-    }),
+    // SDUI detail pane appears on /jobs/search-results and /jobs/view;
+    // the legacy DOM only on /jobs/view.
+    matches: (host, path) => host === 'www.linkedin.com' && path.startsWith('/jobs/'),
+    extract: (doc, url) => extractLinkedInSdui(doc, url) ?? extractLinkedInLegacy(doc, url),
   },
   {
     platform: 'jobstreet',
