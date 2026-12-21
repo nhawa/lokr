@@ -9,7 +9,7 @@ import { JobMatch } from './job-match';
 import { TailoredCv } from './tailored-cv';
 import type { TailoringFocus } from '../lib/tailoring/client';
 
-type Job = { id: string; title: string; company: string; description: string; sourceUrl: string; responsibilities?: string[] | null; requirements?: string[] | null; qualifications?: string[] | null; benefits?: string[] | null };
+type Job = { id: string; title: string; company: string; description: string; sourceUrl: string; location?: string | null; sourcePlatform?: string | null; employmentType?: string | null; workplaceType?: string | null; salaryText?: string | null; experienceLevel?: string | null; postedAt?: string | null; companyWebsite?: string | null; responsibilities?: string[] | null; requirements?: string[] | null; qualifications?: string[] | null; benefits?: string[] | null };
 type JobInput = Omit<Job, 'id'>;
 
 async function request(path = '', init?: RequestInit): Promise<Response> {
@@ -120,6 +120,12 @@ function JobTools({ job }: { job: Job }) {
   </>;
 }
 
+function labelize(value?: string | null): string {
+  if (!value) return '';
+  return value.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+
 export function JobsWorkspace({ id }: { id?: string }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
@@ -165,6 +171,28 @@ export function JobsWorkspace({ id }: { id?: string }) {
           <CardTitle className="break-words text-xl font-semibold leading-snug sm:text-2xl">{job.title} · {job.company}</CardTitle>
         </CardHeader>
         <CardContent className="min-w-0 px-6 py-6 sm:px-8 sm:py-8">
+          {(() => {
+            const meta: [string, string][] = [
+              ['Location', job.location ?? ''],
+              ['Employment type', labelize(job.employmentType)],
+              ['Workplace type', labelize(job.workplaceType)],
+              ['Salary', job.salaryText ?? ''],
+              ['Experience level', labelize(job.experienceLevel)],
+              ['Posted', job.postedAt ? new Date(job.postedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : ''],
+              ['Company website', job.companyWebsite ?? ''],
+              ['Source', labelize(job.sourcePlatform)],
+            ].filter((pair): pair is [string, string] => Boolean(pair[1].trim()));
+            return meta.length ? (
+              <dl className="mb-6 grid max-w-3xl min-w-0 gap-x-8 gap-y-3 sm:grid-cols-2">
+                {meta.map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-xs font-medium uppercase tracking-wider text-neutral-500">{label}</dt>
+                    <dd className="mt-1 break-words text-sm text-neutral-900">{label === 'Company website' ? <a className="underline" href={value} target="_blank" rel="noopener noreferrer">{value}</a> : value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null;
+          })()}
           <section aria-labelledby="job-description-heading" className="max-w-3xl min-w-0">
             <h3 id="job-description-heading" className="text-sm font-semibold text-neutral-900">Job description</h3>
             <p className="job-description mt-3 text-neutral-700">{job.description || 'No description added.'}</p>
