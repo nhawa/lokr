@@ -78,6 +78,7 @@ describe('platform adapters', () => {
     const doc = htmlDoc([
       el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.JobDetails' }, '', [
         el('a', { href: 'https://www.linkedin.com/company/cermati/life/', 'aria-label': 'Company, Cermati Fintech Group.' }, 'Cermati Fintech Group'),
+        el('p', {}, 'Cermati Fintech Group'),
         el('p', {}, 'Senior Software Engineer'),
         el('a', { href: 'https://www.linkedin.com/jobs/view/4459666637/?alternativeChannel=search' }, ''),
         el('span', {}, 'Jakarta, Jakarta, Indonesia'),

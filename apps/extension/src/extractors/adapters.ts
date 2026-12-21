@@ -30,17 +30,16 @@ function extractLinkedInSdui(doc: DocLike, url: string): Partial<ExtractedJob> |
   if (!pane) return null;
 
   const descendants = allDescendants(pane);
+  const companyEl = descendants.find((el) => el.tagName.toUpperCase() === 'A' && (el.getAttribute('aria-label') ?? '').startsWith('Company,'));
+  const company = cleanText(companyEl?.getAttribute('aria-label')?.replace(/^Company,\s*/, '').replace(/\.$/, ''));
   // Title: the first non-empty anchor pointing at /jobs/view/<id> (the
   // company anchor points at /company/... and is skipped). In the
   // JobDetails variant the title is a <p> and the anchor is empty, so
-  // fall back to the first <p> in the pane.
+  // fall back to the first <p> that is not the company name.
   const titleEl = descendants.find((el) => el.tagName.toUpperCase() === 'A' && (el.getAttribute('href') ?? '').includes('/jobs/view/') && cleanText(el.textContent))
-    ?? descendants.find((el) => el.tagName.toUpperCase() === 'P' && cleanText(el.textContent));
+    ?? descendants.find((el) => el.tagName.toUpperCase() === 'P' && cleanText(el.textContent) && cleanText(el.textContent) !== company);
   const title = cleanText(titleEl?.textContent);
   if (!title) return null;
-
-  const companyEl = descendants.find((el) => el.tagName.toUpperCase() === 'A' && (el.getAttribute('aria-label') ?? '').startsWith('Company,'));
-  const company = cleanText(companyEl?.getAttribute('aria-label')?.replace(/^Company,\s*/, '').replace(/\.$/, ''));
 
   // Header chips are leaf nodes (location, posted, On-site, Full-time).
   // Read them as individual elements rather than pane.textContent, whose
