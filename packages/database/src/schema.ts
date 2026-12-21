@@ -9,6 +9,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 export const authOwner = pgTable('auth_owner', {
@@ -41,11 +42,69 @@ export const jobs = pgTable('jobs', {
   description: text('description').notNull().default(''),
   sourceUrl: text('source_url').notNull().default(''),
   location: text('location'),
+  normalizedSourceUrl: text('normalized_source_url'),
+  sourcePlatform: text('source_platform'),
+  employmentType: text('employment_type'),
+  workplaceType: text('workplace_type'),
+  salaryText: text('salary_text'),
+  experienceLevel: text('experience_level'),
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+  companyWebsite: text('company_website'),
+  responsibilities: jsonb('responsibilities').$type<string[]>(),
+  requirements: jsonb('requirements').$type<string[]>(),
+  qualifications: jsonb('qualifications').$type<string[]>(),
+  benefits: jsonb('benefits').$type<string[]>(),
+  importedAt: timestamp('imported_at', { withTimezone: true }),
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('jobs_owner_active_idx').on(table.ownerId, desc(table.updatedAt)).where(sql`${table.archivedAt} IS NULL`),
+  uniqueIndex('jobs_owner_source_url_unique')
+    .on(table.ownerId, table.normalizedSourceUrl)
+    .where(sql`${table.normalizedSourceUrl} IS NOT NULL AND ${table.archivedAt} IS NULL`),
+  check('jobs_source_platform_check', sql`${table.sourcePlatform} IS NULL OR ${table.sourcePlatform} IN ('linkedin', 'jobstreet', 'indeed', 'glints', 'company_website', 'other')`),
+  check('jobs_employment_type_check', sql`${table.employmentType} IS NULL OR ${table.employmentType} IN ('full_time', 'part_time', 'contract', 'internship', 'temporary', 'other')`),
+  check('jobs_workplace_type_check', sql`${table.workplaceType} IS NULL OR ${table.workplaceType} IN ('remote', 'hybrid', 'on_site', 'unspecified')`),
+  check('jobs_experience_level_check', sql`${table.experienceLevel} IS NULL OR ${table.experienceLevel} IN ('entry', 'mid', 'senior', 'lead', 'unspecified')`),
+]);
+
+export const extensionAuthCodes = pgTable('extension_auth_codes', {
+  id: text('id').primaryKey(),
+  codeHash: text('code_hash').notNull().unique(),
+  ownerId: text('owner_id').notNull().references(() => authOwner.ownerId, { onDelete: 'cascade' }),
+  codeChallenge: text('code_challenge').notNull(),
+  state: text('state').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('extension_auth_codes_expires_at_idx').on(table.expiresAt),
+]);
+
+export const extensionRefreshTokens = pgTable('extension_refresh_tokens', {
+  id: text('id').primaryKey(),
+  tokenHash: text('token_hash').notNull().unique(),
+  ownerId: text('owner_id').notNull().references(() => authOwner.ownerId, { onDelete: 'cascade' }),
+  familyId: text('family_id').notNull(),
+  replacedByHash: text('replaced_by_hash'),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+});
+
+export const extensionAccessTokens = pgTable('extension_access_tokens', {
+  id: text('id').primaryKey(),
+  tokenHash: text('token_hash').notNull().unique(),
+  ownerId: text('owner_id').notNull().references(() => authOwner.ownerId, { onDelete: 'cascade' }),
+  familyId: text('family_id').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('extension_access_tokens_expires_at_idx').on(table.expiresAt),
 ]);
 
 export const resumes = pgTable(

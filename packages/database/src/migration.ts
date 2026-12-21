@@ -87,6 +87,10 @@ const migrations: readonly Migration[] = [
     id: '019_interview_session_run',
     path: fileURLToPath(new URL('../migrations/019_interview_session_run.sql', import.meta.url)),
   },
+  {
+    id: '020_browser_extension',
+    path: fileURLToPath(new URL('../migrations/020_browser_extension.sql', import.meta.url)),
+  },
 ];
 
 // Reserved signed int32 pair for Lokr's database-migration transaction advisory lock.
