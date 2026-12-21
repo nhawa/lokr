@@ -31,6 +31,13 @@ describe('extension exchange', () => {
     expect(consumeCode).not.toHaveBeenCalled();
   });
 
+  it('accepts the chrome-extension redirect URI the popup actually sends', async () => {
+    consumeCode.mockResolvedValue({ ownerId: 'owner-1', codeChallenge: createHash('sha256').update(verifier).digest('base64url'), state, redirectUri: `chrome-extension://${extensionId}/` });
+    const response = await POST(request({ code: 'a'.repeat(43), code_verifier: verifier, state, redirect_uri: `chrome-extension://${extensionId}/` }));
+    expect(response.status).toBe(200);
+    expect(createPair).toHaveBeenCalledOnce();
+  });
+
   it('issues tokens only when state and PKCE verifier match', async () => {
     consumeCode.mockResolvedValue({ ownerId: 'owner-1', codeChallenge: createHash('sha256').update(verifier).digest('base64url'), state: state, redirectUri: 'https://' + extensionId + '.chromiumapp.org/' });
     const response = await POST(request({ code: 'a'.repeat(43), code_verifier: verifier, state: state, redirect_uri: 'https://' + extensionId + '.chromiumapp.org/' }));

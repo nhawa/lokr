@@ -18,7 +18,11 @@ export default function ExtensionConnectPage() {
     let valid = /^[A-Za-z0-9_-]{43,128}$/.test(challenge) && /^[A-Za-z0-9_-]{43,128}$/.test(state);
     try {
       const url = new URL(redirectUri);
-      valid = valid && url.protocol === 'https:' && /^[a-p]{32}\.chromiumapp\.org$/.test(url.hostname) && url.pathname === '/' && !url.search && !url.hash;
+      // chrome-extension://<id>/ (runtime.getURL) or https://<id>.chromiumapp.org/ (launchWebAuthFlow).
+      valid = valid && !url.search && !url.hash && url.pathname === '/' && (
+        (url.protocol === 'chrome-extension:' && /^[a-z2-7]{32}$/.test(url.hostname)) ||
+        (url.protocol === 'https:' && /^[a-z2-7]{32}\.chromiumapp\.org$/.test(url.hostname))
+      );
     } catch { valid = false; }
     if (!valid) { setStatus('invalid'); return; }
     setParams(search);

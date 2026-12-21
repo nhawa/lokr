@@ -21,7 +21,13 @@ export function secretsEqual(left: string, right: string): boolean {
 export function isExtensionRedirectUri(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && /^[a-p]{32}\.chromiumapp\.org$/.test(url.hostname) && url.pathname === '/' && !url.search && !url.hash;
+    if (url.search || url.hash) return false;
+    // chrome-extension://<id>/ is what chrome.runtime.getURL('/') returns;
+    // https://<id>.chromiumapp.org/ is the launchWebAuthFlow redirect form.
+    if (url.protocol === 'chrome-extension:') {
+      return /^[a-z2-7]{32}$/.test(url.hostname) && url.pathname === '/';
+    }
+    return url.protocol === 'https:' && /^[a-z2-7]{32}\.chromiumapp\.org$/.test(url.hostname) && url.pathname === '/';
   } catch {
     return false;
   }
