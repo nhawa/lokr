@@ -63,36 +63,34 @@ export default function Popup() {
     const verifier = base64Url(verifierBytes);
     const state = base64Url(stateBytes);
     const challenge = base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-    const redirectUri = chrome.runtime.getURL('/');
+    // launchWebAuthFlow intercepts the chrome-extension:// redirect internally
+    // and resolves with the URL; a real tab never navigates to an extension
+    // host (Chrome blocks chrome-extension:// navigation from the web).
+    const redirectUri = chrome.identity.getRedirectURL();
     await setInstanceUrl(origin);
     setInstanceUrlState(origin);
-    const tab = await chrome.tabs.create({ url: `${origin}/extension/connect?challenge=${encodeURIComponent(challenge)}&state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent(redirectUri)}` });
-    const started = Date.now();
-    while (Date.now() - started < 120_000) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      if (!tab.id) break;
-      const tabs = await chrome.tabs.query({ url: `${chrome.runtime.id}/*` }).catch(() => []);
-      const found = tabs.find((item) => item.url?.startsWith(redirectUri));
-      if (found?.url) {
-        try {
-          const returned = new URL(found.url);
-          const code = returned.searchParams.get('code');
-          const returnedState = returned.searchParams.get('state');
-          if (!code || returnedState !== state) { setError('The authorization response could not be verified. Try connecting again.'); return; }
-          await chrome.tabs.remove(found.id ?? tab.id).catch(() => undefined);
-          await exchangeCode({ code, codeVerifier: verifier, state, redirectUri });
-          setConnectionState(await getConnection());
-          setView('ready');
-          return;
-        } catch {
-          setError('Could not connect. Check the instance URL and try again.');
-          return;
-        }
-      }
-      const current = await chrome.tabs.get(tab.id).catch(() => null);
-      if (!current) break;
+    let returnedUrl: string | undefined;
+    try {
+      returnedUrl = await chrome.identity.launchWebAuthFlow({
+        url: `${origin}/extension/connect?challenge=${encodeURIComponent(challenge)}&state=${encodeURIComponent(state)}&redirect_uri=${encodeURIComponent(redirectUri)}`,
+        interactive: true,
+      });
+    } catch {
+      setError('Connection was cancelled or could not be opened. Try connecting again.');
+      return;
     }
-    setError('Connection timed out. Authorize the extension, then open it again.');
+    if (!returnedUrl) { setError('Connection was cancelled. Try connecting again.'); return; }
+    try {
+      const returned = new URL(returnedUrl);
+      const code = returned.searchParams.get('code');
+      const returnedState = returned.searchParams.get('state');
+      if (!code || returnedState !== state) { setError('The authorization response could not be verified. Try connecting again.'); return; }
+      await exchangeCode({ code, codeVerifier: verifier, state, redirectUri });
+      setConnectionState(await getConnection());
+      setView('ready');
+    } catch {
+      setError('Could not connect. Check the instance URL and try again.');
+    }
   }
 
   async function capture() {
