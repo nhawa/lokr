@@ -68,13 +68,13 @@ export default function ExtensionConnectPage() {
   if (status === 'invalid') return <main><h1>Invalid extension request</h1><p>This connection request is not valid. Return to the extension and try again.</p></main>;
   if (status === 'error') return <main><h1>Authentication unavailable</h1><p>Try again in a moment.</p></main>;
   if (status === 'login') return <main><h1>Log in to continue</h1><p>Log in to Lokr first, then reopen the extension and connect again.</p></main>;
-  return <main>
-    <h1>Connect the Lokr extension</h1>
-    <p>The extension will be able to read your Lokr owner identity and create jobs on your behalf. It will never receive your password.</p>
-    <form onSubmit={authorize}>
-      <button type="submit" disabled={busy}>{busy ? 'Authorizing…' : 'Authorize extension'}</button>
-      <a href="/">Cancel</a>
+  return <main className="mx-auto max-w-xl p-8">
+    <h1 className="text-2xl font-semibold">Connect the Lokr extension</h1>
+    <p className="mt-2">The extension will be able to read your Lokr owner identity and create jobs on your behalf. It will never receive your password.</p>
+    <form onSubmit={authorize} className="mt-6 flex items-center gap-3">
+      <button type="submit" disabled={busy} className="rounded bg-neutral-900 px-4 py-2 text-white disabled:opacity-50">{busy ? 'Authorizing…' : 'Authorize extension'}</button>
+      <a href="/" className="rounded border border-neutral-300 px-4 py-2">Cancel</a>
     </form>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert" className="mt-4 text-red-600">{error}</p>}
   </main>;
 }
