@@ -257,6 +257,9 @@ export default function Sidepanel() {
         <button className="primary" type="submit"><Icon path="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 17h6v4" />Save to Lokr</button>
         <button type="button" onClick={() => setView('ready')}>Cancel</button>
       </div>
+      <button type="button" onClick={() => { if (window.confirm('Fetch again? Unsaved edits in this form will be replaced.')) capture(); }} title="Re-extract job data from the current page, replacing unsaved edits">
+        <Icon path="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />Fetch again
+      </button>
     </form>
   </main>;
 }

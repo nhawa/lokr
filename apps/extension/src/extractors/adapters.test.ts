@@ -117,4 +117,129 @@ describe('platform adapters', () => {
       qualifications: ['4+ years experience.'],
     });
   });
+
+  it('extracts the live LinkedIn prose shape: About + Roles and Responsibilities + Requirements', () => {
+    // Mirrors the captured search-results page (job 4504547566): prose
+    // under "About Amartha", <ul> under "Roles and Responsibilities:"
+    // and "Requirements", no "Job Description" heading. The old parser
+    // returned null description and the generic extractor grabbed the
+    // whole search-results page instead.
+    const doc = htmlDoc([
+      el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails' }, '', [
+        el('a', { href: 'https://www.linkedin.com/company/amartha/', 'aria-label': 'Company, Amartha Financial.' }, 'Amartha Financial'),
+        el('a', { href: 'https://www.linkedin.com/jobs/view/4504547566/?trackingId=abc' }, 'Senior Backend Engineer'),
+        el('p', {}, '', [
+          el('span', {}, 'Jakarta Metropolitan Area, Indonesia'),
+          el('span', {}, '·'),
+          el('span', {}, 'Under 10 applicants'),
+        ]),
+        el('span', {}, 'On-site'),
+        el('span', {}, 'Full-time'),
+        el('div', { 'data-testid': 'expandable-text-box' }, '', [
+          el('strong', {}, 'About Amartha'),
+          el('span', {}, 'At Amartha, we empower micro-businesses across Indonesia.'),
+          el('strong', {}, 'Roles and Responsibilities:'),
+          el('ul', {}, '', [
+            el('li', {}, 'Lead the design of scalable backend services using Go.'),
+            el('li', {}, 'Own the end-to-end lifecycle of critical backend services.'),
+          ]),
+          el('strong', {}, 'Requirements'),
+          el('ul', {}, '', [
+            el('li', {}, '5+ years of backend engineering experience with Go.'),
+            el('li', {}, 'Deep understanding of distributed systems.'),
+          ]),
+        ]),
+      ]),
+    ]);
+    const result = extractWithAdapter(doc, 'https://www.linkedin.com/jobs/search-results/?currentJobId=4504547566');
+    expect(result?.job).toMatchObject({
+      title: 'Senior Backend Engineer',
+      company: 'Amartha Financial',
+      location: 'Jakarta Metropolitan Area, Indonesia',
+      responsibilities: ['Lead the design of scalable backend services using Go.', 'Own the end-to-end lifecycle of critical backend services.'],
+      requirements: ['5+ years of backend engineering experience with Go.', 'Deep understanding of distributed systems.'],
+      description: expect.stringContaining('At Amartha, we empower micro-businesses'),
+    });
+    expect(result?.job?.description).not.toContain('Jobs that match your profile');
+    expect(result?.job?.source_url).toContain('/jobs/view/4504547566/');
+  });
+
+  it('extracts Benefits from the expandable-text-box', () => {
+    const doc = htmlDoc([
+      el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails' }, '', [
+        el('a', { href: 'https://www.linkedin.com/company/acme/', 'aria-label': 'Company, Acme.' }, 'Acme'),
+        el('a', { href: 'https://www.linkedin.com/jobs/view/1' }, 'Engineer'),
+        el('p', {}, '', [el('span', {}, 'Jakarta, Indonesia'), el('span', {}, '·'), el('span', {}, '1 hour ago')]),
+        el('span', {}, 'Remote'),
+        el('span', {}, 'Full-time'),
+        el('div', { 'data-testid': 'expandable-text-box' }, '', [
+          el('strong', {}, 'Benefits'),
+          el('ul', {}, '', [
+            el('li', {}, 'No fixed budget, we hire globally'),
+            el('li', {}, 'Primarily remote, with offices in London and Hong Kong'),
+          ]),
+        ]),
+      ]),
+    ]);
+    expect(extractWithAdapter(doc, 'https://www.linkedin.com/jobs/search-results/?currentJobId=1')?.job.benefits).toEqual([
+      'No fixed budget, we hire globally',
+      'Primarily remote, with offices in London and Hong Kong',
+    ]);
+  });
+
+  it('extracts Benefits found in job post below the pane when the box has none', () => {
+    const doc = htmlDoc([
+      el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails' }, '', [
+        el('a', { href: 'https://www.linkedin.com/company/acme/', 'aria-label': 'Company, Acme.' }, 'Acme'),
+        el('a', { href: 'https://www.linkedin.com/jobs/view/1' }, 'Engineer'),
+        el('p', {}, '', [el('span', {}, 'Jakarta, Indonesia'), el('span', {}, '·'), el('span', {}, '1 hour ago')]),
+        el('span', {}, 'Remote'),
+        el('span', {}, 'Full-time'),
+        el('div', { 'data-testid': 'expandable-text-box' }, '', [
+          el('strong', {}, 'Responsibilities'),
+          el('ul', {}, '', [el('li', {}, 'Build products.')]),
+        ]),
+        el('h2', {}, 'Benefits found in job post'),
+        el('span', {}, 'Medical insurance'),
+        el('span', {}, 'Paid time off'),
+        el('h2', {}, 'About the company'),
+        el('span', {}, 'Acme builds software.'),
+      ]),
+    ]);
+    expect(extractWithAdapter(doc, 'https://www.linkedin.com/jobs/view/1')?.job.benefits).toEqual(['Medical insurance', 'Paid time off']);
+  });
+
+  it('extracts What You\'ll Do and Requirements from ordered lists', () => {
+    // Some posts use <ol> instead of <ul> under the same headings.
+    const doc = htmlDoc([
+      el('div', { 'data-sdui-screen': 'com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails' }, '', [
+        el('a', { href: 'https://www.linkedin.com/company/first-circle/', 'aria-label': 'Company, First Circle.' }, 'First Circle'),
+        el('a', { href: 'https://www.linkedin.com/jobs/view/1' }, 'Backend Engineer'),
+        el('p', {}, '', [el('span', {}, 'Singapore, Singapore, Singapore'), el('span', {}, '·'), el('span', {}, '2 days ago')]),
+        el('span', {}, 'Remote'),
+        el('span', {}, 'Full-time'),
+        el('div', { 'data-testid': 'expandable-text-box' }, '', [
+          el('strong', {}, 'What You\'ll Do'),
+          el('ol', {}, '', [
+            el('li', {}, 'Build and evolve backend services and APIs.'),
+            el('li', {}, 'Take features from first idea to production.'),
+          ]),
+          el('strong', {}, 'Requirements'),
+          el('ol', {}, '', [
+            el('li', {}, '5+ years of experience building backend systems in Kotlin, Java, or Ruby.'),
+            el('li', {}, 'Strong foundations in API design and relational databases.'),
+          ]),
+        ]),
+      ]),
+    ]);
+    const result = extractWithAdapter(doc, 'https://www.linkedin.com/jobs/view/1');
+    expect(result?.job.responsibilities).toEqual([
+      'Build and evolve backend services and APIs.',
+      'Take features from first idea to production.',
+    ]);
+    expect(result?.job.requirements).toEqual([
+      '5+ years of experience building backend systems in Kotlin, Java, or Ruby.',
+      'Strong foundations in API design and relational databases.',
+    ]);
+  });
 });

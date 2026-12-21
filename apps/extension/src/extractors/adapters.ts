@@ -65,27 +65,67 @@ function extractLinkedInSdui(doc: DocLike, url: string): Partial<ExtractedJob> |
     : /\bon[- ]site\b/i.test(headerText) ? 'on_site' : null;
   const employmentRaw = shortLeaves.find((text) => /^(full[- ]time|part[- ]time|contract|internship)$/i.test(text)) ?? null;
 
-  // Expandable box: <strong> headings with a following sibling <ul>.
-  // Walk the box's children in document order and attach each <ul> to the
-  // most recent <strong>.
-  const box = doc.querySelector('[data-testid="expandable-text-box"]');
+  // Expandable box: <strong> headings with a following sibling <ul>, plus
+  // bare prose between headings (e.g. "About Amartha" before the first
+  // list). Walk descendants in document order, attach each <ul> to the
+  // most recent <strong>. Headings are not only "Job Description":
+  // live pages use "Roles and Responsibilities:" / "Requirements".
+  // Scope to the pane: a search-results page has one detail pane, but
+  // never read a box belonging to another screen.
+  const box = pane.querySelector('[data-testid="expandable-text-box"]')
+    ?? doc.querySelector('[data-testid="expandable-text-box"]');
   let description: string | null = null;
   let responsibilities: string[] | null = null;
+  let requirements: string[] | null = null;
+  let benefits: string[] | null = null;
   let qualifications: string[] | null = null;
   if (box) {
     let current: string | null = null;
     for (const el of allDescendants(box)) {
       if (el.tagName.toUpperCase() === 'STRONG') {
         current = cleanText(el.textContent)?.toLowerCase() ?? null;
-      } else if (el.tagName.toUpperCase() === 'UL' && current) {
+      } else if ((el.tagName.toUpperCase() === 'UL' || el.tagName.toUpperCase() === 'OL') && current) {
         const items = allDescendants(el).filter((item) => item.tagName.toUpperCase() === 'LI').map((item) => cleanText(item.textContent)).filter((value): value is string => !!value);
-        if (/description/.test(current)) {
+        if (/responsib|job description|what you.?ll do/i.test(current)) {
           if (!description) description = items.join('\n');
           if (!responsibilities) responsibilities = items;
-        } else if (/qualification/.test(current)) {
+        } else if (/requirement/i.test(current)) {
+          if (!requirements) requirements = items;
+        } else if (/benefit|perks/i.test(current)) {
+          if (!benefits) benefits = items;
+        } else if (/qualification|skills|what you bring|minimum/i.test(current)) {
           if (!qualifications) qualifications = items;
         }
       }
+    }
+    // Prose outside any <ul> (e.g. "About Amartha") is bare text in
+    // the box, invisible to element scans. Detect it by length: box
+    // text beyond leaf <strong> headings and <li> items is prose,
+    // and the whole box is then the description. List-only boxes
+    // keep the list-derived description above.
+    const listed = allDescendants(box)
+      .filter((el) => el.children.length === 0 && ['STRONG', 'LI'].includes(el.tagName.toUpperCase()))
+      .reduce((n, el) => n + (cleanText(el.textContent)?.length ?? 0), 0);
+    const boxText = cleanText(box.textContent);
+    if (boxText && (boxText.length > listed + 20 || !description)) description = boxText;
+  }
+  // LinkedIn renders a separate "Benefits found in job post" section
+  // below the pane (outside expandable-text-box) as leaf benefit names.
+  // Take only elements after the box in document order, never the
+  // search-results list, and stop at the next section heading.
+  if (!benefits) {
+    const foundHeading = descendants.find((el) => el.children.length === 0 && /benefits found in job post/i.test(cleanText(el.textContent) ?? ''));
+    if (foundHeading) {
+      const index = descendants.indexOf(foundHeading);
+      const after = descendants.slice(index + 1);
+      const nextHeading = after.findIndex((el) => ['H1', 'H2', 'H3', 'H4'].includes(el.tagName.toUpperCase()) && cleanText(el.textContent));
+      const section = nextHeading >= 0 ? after.slice(0, nextHeading) : after;
+      benefits = section
+        .filter((el) => el.children.length === 0 && cleanText(el.textContent))
+        .map((el) => cleanText(el.textContent) as string)
+        .filter((text, i, arr) => text.length > 1 && arr.indexOf(text) === i)
+        .slice(0, 20);
+      if (!benefits.length) benefits = null;
     }
   }
 
@@ -97,7 +137,9 @@ function extractLinkedInSdui(doc: DocLike, url: string): Partial<ExtractedJob> |
     workplace_type: workplace ? normalizeWorkplaceType(workplace) : null,
     description,
     responsibilities,
+    requirements,
     qualifications,
+    benefits,
     source_url: normalizeSourceUrl(canonicalUrl ?? url),
     source_platform: 'linkedin',
   };
