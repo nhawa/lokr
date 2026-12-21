@@ -36,7 +36,14 @@ export function normalizeJobSourceUrl(value: string): string | null {
   }
 }
 
-const fields = { id: jobs.id, title: jobs.title, company: jobs.company, description: jobs.description, sourceUrl: jobs.sourceUrl };
+const fields = {
+  id: jobs.id, title: jobs.title, company: jobs.company, description: jobs.description, sourceUrl: jobs.sourceUrl,
+  location: jobs.location, sourcePlatform: jobs.sourcePlatform, employmentType: jobs.employmentType,
+  workplaceType: jobs.workplaceType, salaryText: jobs.salaryText, experienceLevel: jobs.experienceLevel,
+  postedAt: jobs.postedAt, companyWebsite: jobs.companyWebsite,
+  responsibilities: jobs.responsibilities, requirements: jobs.requirements,
+  qualifications: jobs.qualifications, benefits: jobs.benefits, importedAt: jobs.importedAt,
+};
 const extensionFields = {
   ...fields,
   location: jobs.location,

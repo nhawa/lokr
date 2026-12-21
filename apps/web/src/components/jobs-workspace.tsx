@@ -9,7 +9,7 @@ import { JobMatch } from './job-match';
 import { TailoredCv } from './tailored-cv';
 import type { TailoringFocus } from '../lib/tailoring/client';
 
-type Job = { id: string; title: string; company: string; description: string; sourceUrl: string };
+type Job = { id: string; title: string; company: string; description: string; sourceUrl: string; responsibilities?: string[] | null; requirements?: string[] | null; qualifications?: string[] | null; benefits?: string[] | null };
 type JobInput = Omit<Job, 'id'>;
 
 async function request(path = '', init?: RequestInit): Promise<Response> {
@@ -169,6 +169,19 @@ export function JobsWorkspace({ id }: { id?: string }) {
             <h3 id="job-description-heading" className="text-sm font-semibold text-neutral-900">Job description</h3>
             <p className="job-description mt-3 text-neutral-700">{job.description || 'No description added.'}</p>
           </section>
+          {([
+            ['Responsibilities', job.responsibilities],
+            ['Requirements', job.requirements],
+            ['Qualifications', job.qualifications],
+            ['Benefits', job.benefits],
+          ] as const).filter(([, items]) => items?.length).map(([heading, items]) => (
+            <section key={heading} aria-label={heading} className="mt-6 max-w-3xl min-w-0">
+              <h3 className="text-sm font-semibold text-neutral-900">{heading}</h3>
+              <ul className="job-description mt-3 list-disc space-y-1 pl-5 text-neutral-700">
+                {items!.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </section>
+          ))}
           <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-6">
             <Button asChild><a href={`#/applications/new?jobId=${encodeURIComponent(job.id)}`}>Create application</a></Button>
             <Button variant="outline" onClick={() => setEditing(true)}>Edit job</Button>
